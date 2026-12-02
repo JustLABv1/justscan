@@ -19,13 +19,14 @@ import {
   OrgInvite,
 } from '@/lib/api';
 import { deferEffect } from '@/lib/defer-effect';
-import { formatDateOnly } from '@/lib/time';
+import { formatDateOnly, hasTimestamp } from '@/lib/time';
+import { Avatar as PanelAvatar } from '@/components/panelui/avatar';
 import {
-  Avatar,
   Button,
   Card,
   ListBox,
   Modal,
+  ResourceGrid,
   ResourceList,
   SearchField,
   Select,
@@ -47,22 +48,9 @@ const SORT_OPTIONS: Array<{ id: OrgSortKey; label: string }> = [
   { id: 'updated', label: 'Recently updated' },
 ];
 
-type WorkspaceAvatarColor = 'accent' | 'success' | 'warning' | 'danger';
-const workspaceColors: WorkspaceAvatarColor[] = ['accent', 'success', 'warning', 'danger'];
-const hashWorkspaceName = (name: string) =>
-  Array.from(name).reduce((accumulator, character) => accumulator + character.charCodeAt(0), 0);
-
-function OrgAvatar({ name }: { name: string }) {
-  return (
-    <Avatar
-      className="shrink-0"
-      color={workspaceColors[hashWorkspaceName(name) % workspaceColors.length]}
-      size="sm"
-      variant="soft"
-    >
-      <Avatar.Fallback>{name.trim().charAt(0).toUpperCase() || 'O'}</Avatar.Fallback>
-    </Avatar>
-  );
+/** Square, name-tinted mark: the same one the workspace switcher shows for an org. */
+function OrgAvatar({ name, size = 'sm' }: { name: string; size?: 'sm' | 'md' }) {
+  return <PanelAvatar className="shrink-0" name={name} shape="square" size={size} />;
 }
 
 export default function OrgsPage() {
@@ -199,7 +187,7 @@ export default function OrgsPage() {
   }
 
   return (
-    <PageContainer size="default">
+    <PageContainer>
       <PageHeader
         title="Organizations"
         description="Manage organization workspaces, members, and invites."
@@ -349,24 +337,30 @@ export default function OrgsPage() {
               </Button>
             </div>
           ) : (
-            <ResourceList aria-label="Organizations">
+            <ResourceGrid aria-label="Organizations">
               {sortedOrgs.map((org) => (
-                <ResourceList.Item
+                <ResourceGrid.Card
                   key={org.id}
                   href={`/orgs/${org.id}`}
-                  media={<OrgAvatar name={org.name} />}
+                  media={<OrgAvatar name={org.name} size="md" />}
                   title={org.name}
-                  description={[
-                    pluralize(org.member_count ?? 0, 'member'),
-                    pluralize(org.policy_count ?? 0, 'policy', 'policies'),
-                    org.updated_at ? `updated ${formatDateOnly(org.updated_at)}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                  meta={
-                    org.current_user_role ? (
-                      <StatusTag>{labelFor(ROLE_LABELS, org.current_user_role)}</StatusTag>
-                    ) : null
+                  description={
+                    org.description ? (
+                      <span title={org.description}>{org.description}</span>
+                    ) : (
+                      <span className="italic">No description</span>
+                    )
+                  }
+                  footer={
+                    <>
+                      <span className="min-w-0 truncate">
+                        {pluralize(org.member_count ?? 0, 'member')} ·{' '}
+                        {pluralize(org.policy_count ?? 0, 'policy', 'policies')}
+                      </span>
+                      {hasTimestamp(org.updated_at) ? (
+                        <span className="shrink-0">Updated {formatDateOnly(org.updated_at)}</span>
+                      ) : null}
+                    </>
                   }
                   actions={
                     isSystemAdmin || org.current_user_role === 'owner' ? (
@@ -389,14 +383,23 @@ export default function OrgsPage() {
                     ) : null
                   }
                 >
-                  {org.description ? (
-                    <p className="truncate text-xs text-muted-foreground" title={org.description}>
-                      {org.description}
-                    </p>
+                  {org.current_user_role ? (
+                    <StatusTag>{labelFor(ROLE_LABELS, org.current_user_role)}</StatusTag>
                   ) : null}
-                </ResourceList.Item>
+                </ResourceGrid.Card>
               ))}
-            </ResourceList>
+              {/* A quiet way to add another workspace where the grid ends. */}
+              <li className="min-w-0">
+                <button
+                  type="button"
+                  onClick={modal.open}
+                  className="flex size-full min-h-28 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground outline-none transition-colors hover:border-foreground/30 hover:bg-muted/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <PlusSignIcon size={16} aria-hidden />
+                  New organization
+                </button>
+              </li>
+            </ResourceGrid>
           )}
         </div>
       </LoadableCollectionState>

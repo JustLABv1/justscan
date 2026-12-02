@@ -397,8 +397,10 @@ function ActivityTrigger({
       {collapsed && activeCount > 0 ? (
         <span
           aria-hidden
-          className="pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary"
-        />
+          className="pointer-events-none absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold tabular-nums leading-none text-primary-foreground"
+        >
+          {activeCount > 9 ? '9+' : activeCount}
+        </span>
       ) : null}
     </div>
   );

@@ -456,7 +456,7 @@ function ScansPageContent() {
           }
         />
       ) : null}
-      <Card className="overflow-hidden gap-0 py-0">
+      <Card className="overflow-clip gap-0 py-0">
         <ImageOverviewTable
           filters={{
             query,

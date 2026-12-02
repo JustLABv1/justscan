@@ -3,7 +3,6 @@
 import { Combobox } from '@base-ui/react/combobox';
 import { Check, ChevronsUpDown, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useOverlayPortal } from './overlay-portal';
 
 export type SearchableSelectItem = { value: string; label: string; description?: string };
 
@@ -34,7 +33,6 @@ export function SearchableSelect({
   'aria-label'?: string;
   className?: string;
 }) {
-  const container = useOverlayPortal();
   const selected = items.find((item) => item.value === value) ?? null;
 
   return (
@@ -71,7 +69,8 @@ export function SearchableSelect({
           </Combobox.Trigger>
         </div>
       </div>
-      <Combobox.Portal container={container}>
+      {/* Body portal: see the note in select.tsx about transformed dialog popups. */}
+      <Combobox.Portal>
         <Combobox.Positioner sideOffset={6} align="start" className="z-50 outline-none">
           <Combobox.Popup className="w-(--anchor-width) min-w-(--anchor-width) origin-(--transform-origin) overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
             <Combobox.Empty className="px-3 py-3 text-sm text-muted-foreground empty:hidden">

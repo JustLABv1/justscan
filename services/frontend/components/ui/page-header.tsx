@@ -118,8 +118,8 @@ export function PageTitle({
 }
 
 const PAGE_WIDTHS = {
-  /** Data-heavy pages (dashboards, findings, logs). */
-  full: 'max-w-[1600px]',
+  /** Data-heavy pages (dashboards, findings, logs): use the whole inset. */
+  full: 'max-w-none',
   /** Most list and detail pages. */
   default: 'max-w-screen-xl',
   /** Forms, settings, and single-column flows. */

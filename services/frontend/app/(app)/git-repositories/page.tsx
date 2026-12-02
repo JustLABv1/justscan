@@ -9,7 +9,7 @@ import {
   DetailSheet,
   Select,
   SearchField,
-  ResourceList,
+  ResourceGrid,
   Switch,
   TextArea,
   useOverlayState,
@@ -32,6 +32,7 @@ import { FilterChips } from '@/components/ui/filter-chips';
 import { StatusLabel } from '@/components/ui/status-dot';
 import { PageContainer, PageTitle } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
+import { SurfaceIcon } from '@/components/ui/surface-icon';
 import { useWorkScope } from '@/hooks/use-work-scope';
 import {
   createGitRepository,
@@ -379,75 +380,71 @@ export default function GitRepositoriesPage() {
         }
         retry={() => void load()}
       >
-        <Card className="overflow-hidden gap-0 py-0">
-          <div className="space-y-3 border-b border-border p-4">
-            <FilterChips
-              label="Repository schedule filter"
-              items={scheduleSegments.map((segment) => ({
-                id: segment.id,
-                label: segment.label,
-                count: segment.count,
-                tone: segment.tone && segment.count > 0 ? segment.tone : undefined,
-                active: scheduleFilter === segment.id,
-                onPress: () => setScheduleFilter(segment.id),
-              }))}
-            >
-              {visibleRepositories.length} of {repositories.length}
-            </FilterChips>
-            <SearchField
-              aria-label="Search repositories"
-              value={query}
-              onChange={setQuery}
-              className="min-w-0 flex-1"
-            >
-              <SearchField.Group>
-                <SearchField.SearchIcon />
-                <SearchField.Input placeholder="Search names, URLs, or refs…" />
-                <SearchField.ClearButton />
-              </SearchField.Group>
-            </SearchField>
-          </div>
-          {visibleRepositories.length === 0 ? (
-            <div className="p-4">
-              <EmptyState
-                icon={<GitBranchIcon />}
-                title="No matching repositories"
-                description="Try a different search or clear the schedule filter."
-                action={{
-                  label: 'Clear filters',
-                  onClick: () => {
-                    setQuery('');
-                    setScheduleFilter('all');
-                  },
-                }}
-              />
+        <div className="space-y-4">
+          <Card className="gap-0 py-0">
+            <div className="space-y-3 p-4">
+              <FilterChips
+                label="Repository schedule filter"
+                items={scheduleSegments.map((segment) => ({
+                  id: segment.id,
+                  label: segment.label,
+                  count: segment.count,
+                  tone: segment.tone && segment.count > 0 ? segment.tone : undefined,
+                  active: scheduleFilter === segment.id,
+                  onPress: () => setScheduleFilter(segment.id),
+                }))}
+              >
+                {visibleRepositories.length} of {repositories.length}
+              </FilterChips>
+              <SearchField
+                aria-label="Search repositories"
+                value={query}
+                onChange={setQuery}
+                className="min-w-0 flex-1"
+              >
+                <SearchField.Group>
+                  <SearchField.SearchIcon />
+                  <SearchField.Input placeholder="Search names, URLs, or refs…" />
+                  <SearchField.ClearButton />
+                </SearchField.Group>
+              </SearchField>
             </div>
+          </Card>
+          {visibleRepositories.length === 0 ? (
+            <Card className="py-0">
+              <div className="p-4">
+                <EmptyState
+                  icon={<GitBranchIcon />}
+                  title="No matching repositories"
+                  description="Try a different search or clear the schedule filter."
+                  action={{
+                    label: 'Clear filters',
+                    onClick: () => {
+                      setQuery('');
+                      setScheduleFilter('all');
+                    },
+                  }}
+                />
+              </div>
+            </Card>
           ) : (
-            <ResourceList bordered={false} aria-label="Git repositories">
+            <ResourceGrid aria-label="Git repositories">
               {visibleRepositories.map((repository) => (
-                <ResourceList.Item
+                <ResourceGrid.Card
                   key={repository.id}
-                  media={<GitBranchIcon size={18} className="text-muted-foreground" />}
+                  media={<SurfaceIcon icon={<GitBranchIcon size={18} />} size="md" />}
                   href={`/git-repositories/${repository.id}`}
                   title={repositoryDisplayName(repository)}
                   titleTooltip={repository.clone_url}
-                  description={<span title={repository.clone_url}>{repository.clone_url}</span>}
-                  meta={
-                    <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-start sm:gap-4">
-                      <div className="min-w-0 space-y-0.5 lg:w-40">
-                        <p
-                          className="truncate font-mono text-sm text-foreground"
-                          title={repository.ref}
-                        >
-                          {repository.ref}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {DISCOVERY_MODE_LABELS[repository.discovery_mode] ??
-                            repository.discovery_mode}
-                        </p>
-                      </div>
+                  description={
+                    <span title={repository.clone_url} className="font-mono text-xs">
+                      {repository.clone_url}
+                    </span>
+                  }
+                  footer={
+                    <>
                       <StatusLabel
-                        className="min-w-0 lg:w-48"
+                        className="min-w-0"
                         tone={repository.enabled ? 'success' : 'neutral'}
                         label={repository.enabled ? 'Scheduled' : 'Manual only'}
                         title={
@@ -463,19 +460,18 @@ export default function GitRepositoriesPage() {
                             : 'Runs on demand'
                         }
                       />
-                      <div className="min-w-0 lg:w-32">
-                        {repository.last_run_at ? (
-                          <StatusLabel
-                            tone="neutral"
-                            label="Last run"
-                            title={fullDate(repository.last_run_at)}
-                            detail={timeAgo(repository.last_run_at)}
-                          />
-                        ) : (
-                          <StatusLabel tone="warning" label="Never run" />
-                        )}
-                      </div>
-                    </div>
+                      {repository.last_run_at ? (
+                        <StatusLabel
+                          className="shrink-0"
+                          tone="neutral"
+                          label="Last run"
+                          title={fullDate(repository.last_run_at)}
+                          detail={timeAgo(repository.last_run_at)}
+                        />
+                      ) : (
+                        <StatusLabel className="shrink-0" tone="warning" label="Never run" />
+                      )}
+                    </>
                   }
                   actions={
                     <RowActionsMenu
@@ -519,11 +515,22 @@ export default function GitRepositoriesPage() {
                       ]}
                     />
                   }
-                />
+                >
+                  <span
+                    className="inline-flex max-w-full items-center gap-1.5 truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground"
+                    title={repository.ref}
+                  >
+                    <GitBranchIcon size={12} aria-hidden />
+                    {repository.ref}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {DISCOVERY_MODE_LABELS[repository.discovery_mode] ?? repository.discovery_mode}
+                  </span>
+                </ResourceGrid.Card>
               ))}
-            </ResourceList>
+            </ResourceGrid>
           )}
-        </Card>
+        </div>
       </LoadableCollectionState>
       {dialog}
       <DetailSheet>

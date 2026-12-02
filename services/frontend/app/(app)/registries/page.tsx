@@ -13,6 +13,7 @@ import { fieldSelectTriggerClassName } from '@/components/ui/form-styles';
 import { LoadableCollectionState } from '@/components/ui/loadable-collection-state';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
+import { SurfaceIcon } from '@/components/ui/surface-icon';
 import { useClientAuth } from '@/hooks/use-client-auth';
 import { useOrgDirectory } from '@/hooks/use-org-name-map';
 import { useWorkScope } from '@/hooks/use-work-scope';
@@ -48,7 +49,7 @@ import {
   DetailSheet,
   SearchField,
   Select,
-  ResourceList,
+  ResourceGrid,
   Chip,
   Label,
   useOverlayState,
@@ -472,85 +473,86 @@ export default function RegistriesPage() {
           </div>
         }
       >
-        <Card className="gap-0 overflow-hidden py-0">
-          <Card.Header className="space-y-3 border-b p-4">
-            <FilterChips
-              label="Registry scan provider"
-              items={providerSegments.map((segment) => ({
-                id: segment.id,
-                label: segment.label,
-                count: segment.count,
-                active: providerFilter === segment.id,
-                onPress: () => setProviderFilter(segment.id),
-              }))}
-            >
-              {unhealthyCount > 0 ? (
-                <span className="mr-3 inline-flex items-center gap-1.5">
-                  <StatusDot tone="danger" />
-                  {unhealthyCount} unhealthy
-                </span>
-              ) : null}
-              {filteredRegistries.length} of {registries.length}
-            </FilterChips>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <SearchField name="registries-search" variant="secondary" className="w-full">
-                <SearchField.Group>
-                  <SearchField.SearchIcon />
-                  <SearchField.Input
-                    aria-label="Search registries"
-                    value={searchQuery}
-                    onChange={(event) => setSearchQuery(event.target.value)}
-                    placeholder="Search registry, URL, or username..."
-                  />
-                  <SearchField.ClearButton />
-                </SearchField.Group>
-              </SearchField>
-            </div>
-          </Card.Header>
+        <div className="space-y-4">
+          <Card className="gap-0 py-0">
+            <Card.Header className="space-y-3 p-4">
+              <FilterChips
+                label="Registry scan provider"
+                items={providerSegments.map((segment) => ({
+                  id: segment.id,
+                  label: segment.label,
+                  count: segment.count,
+                  active: providerFilter === segment.id,
+                  onPress: () => setProviderFilter(segment.id),
+                }))}
+              >
+                {unhealthyCount > 0 ? (
+                  <span className="mr-3 inline-flex items-center gap-1.5">
+                    <StatusDot tone="danger" />
+                    {unhealthyCount} unhealthy
+                  </span>
+                ) : null}
+                {filteredRegistries.length} of {registries.length}
+              </FilterChips>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <SearchField name="registries-search" variant="secondary" className="w-full">
+                  <SearchField.Group>
+                    <SearchField.SearchIcon />
+                    <SearchField.Input
+                      aria-label="Search registries"
+                      value={searchQuery}
+                      onChange={(event) => setSearchQuery(event.target.value)}
+                      placeholder="Search registry, URL, or username..."
+                    />
+                    <SearchField.ClearButton />
+                  </SearchField.Group>
+                </SearchField>
+              </div>
+            </Card.Header>
+          </Card>
           {filteredRegistries.length === 0 ? (
-            <EmptyState
-              icon={<ServerStack01Icon size={28} />}
-              title="No registries match your filters"
-              description="Try a different search or provider filter."
-              action={{
-                label: 'Clear filters',
-                onClick: () => {
-                  setSearchQuery('');
-                  setProviderFilter('all');
-                },
-              }}
-            />
+            <Card>
+              <EmptyState
+                icon={<ServerStack01Icon size={28} />}
+                title="No registries match your filters"
+                description="Try a different search or provider filter."
+                action={{
+                  label: 'Clear filters',
+                  onClick: () => {
+                    setSearchQuery('');
+                    setProviderFilter('all');
+                  },
+                }}
+              />
+            </Card>
           ) : (
-            <ResourceList bordered={false} aria-label="Configured registries">
+            <ResourceGrid aria-label="Configured registries">
               {filteredRegistries.map((r) => {
                 const hidden = hiddenSystemRegistryIdSet.has(r.id);
                 const health = r.health_status ?? 'unknown';
                 const canAct =
                   canManageAccess(r) || canMutateRegistry(r) || r.owner_type === 'system';
                 return (
-                  <ResourceList.Item
+                  <ResourceGrid.Card
                     key={r.id}
                     className={hidden ? 'opacity-60' : undefined}
                     tone={health === 'unhealthy' ? 'danger' : 'default'}
-                    media={<ServerStack01Icon size={18} className="text-muted-foreground" />}
+                    media={
+                      <SurfaceIcon
+                        icon={<ServerStack01Icon size={18} />}
+                        size="md"
+                        tone={health === 'unhealthy' ? 'danger' : 'default'}
+                      />
+                    }
                     title={r.name}
-                    description={<span title={r.url}>{r.url}</span>}
-                    meta={
-                      <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-4">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {r.is_default ? (
-                            <Chip color="accent" size="sm">
-                              Default
-                            </Chip>
-                          ) : null}
-                          {hidden ? <StatusTag>Hidden in workspace</StatusTag> : null}
-                          <OwnershipBadge
-                            ownerType={r.owner_type}
-                            ownerOrgId={r.owner_org_id}
-                            orgNamesById={orgNamesById}
-                          />
-                        </div>
-                        <p className="min-w-0 truncate text-xs text-muted-foreground lg:w-48">
+                    description={
+                      <span title={r.url} className="font-mono text-xs">
+                        {r.url}
+                      </span>
+                    }
+                    footer={
+                      <>
+                        <span className="min-w-0 truncate">
                           {[
                             labelFor(SCAN_PROVIDER_LABELS, r.scan_provider ?? 'trivy'),
                             labelFor(AUTH_TYPE_LABELS, r.auth_type ?? 'none'),
@@ -558,9 +560,9 @@ export default function RegistriesPage() {
                           ]
                             .filter(Boolean)
                             .join(' · ')}
-                        </p>
+                        </span>
                         <StatusLabel
-                          className="min-w-0 lg:w-32"
+                          className="shrink-0"
                           tone={
                             health === 'healthy'
                               ? 'success'
@@ -576,7 +578,7 @@ export default function RegistriesPage() {
                               : undefined
                           }
                         />
-                      </div>
+                      </>
                     }
                     actions={
                       canAct ? (
@@ -662,12 +664,32 @@ export default function RegistriesPage() {
                         <StatusTag>Read only</StatusTag>
                       )
                     }
-                  />
+                  >
+                    {r.is_default ? (
+                      <Chip color="accent" size="sm">
+                        Default
+                      </Chip>
+                    ) : null}
+                    {hidden ? <StatusTag>Hidden in workspace</StatusTag> : null}
+                    <OwnershipBadge
+                      ownerType={r.owner_type}
+                      ownerOrgId={r.owner_org_id}
+                      orgNamesById={orgNamesById}
+                    />
+                    {health === 'unhealthy' && r.health_message ? (
+                      <p
+                        className="w-full truncate text-xs text-destructive"
+                        title={r.health_message}
+                      >
+                        {r.health_message}
+                      </p>
+                    ) : null}
+                  </ResourceGrid.Card>
                 );
               })}
-            </ResourceList>
+            </ResourceGrid>
           )}
-        </Card>
+        </div>
       </LoadableCollectionState>
 
       <DetailSheet state={modal}>

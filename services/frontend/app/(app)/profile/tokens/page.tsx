@@ -7,6 +7,7 @@ import { FormAlert, StatusAlert } from '@/components/ui/form-alert';
 import { StatusTag } from '@/components/ui/status-dot';
 import { JOB_STATUS_LABELS, labelFor } from '@/lib/labels';
 import { createUserToken, listUserTokens, PersonalToken, revokeUserToken } from '@/lib/api';
+import { getApiBase } from '@/lib/api/base';
 import { deferEffect } from '@/lib/defer-effect';
 import { fullDate, timeAgo, timeUntil } from '@/lib/time';
 import {
@@ -238,6 +239,9 @@ function CreateTokenDialog({ state, onCreated }: CreateTokenDialogProps) {
 
 export default function TokensPage() {
   const [tokens, setTokens] = useState<PersonalToken[]>([]);
+  // The example points at this instance; resolved after mount so SSR stays stable.
+  const [instanceURL, setInstanceURL] = useState('https://justscan.example.com');
+  useEffect(() => deferEffect(() => setInstanceURL(getApiBase() || window.location.origin)), []);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -420,7 +424,7 @@ export default function TokensPage() {
                 description="A new token is shown only once. Copy it straight into a secret manager before closing the dialog."
               />
               <pre className="overflow-x-auto rounded-xl bg-muted p-4 font-mono text-xs">
-                {`curl -X POST https://justscan.example.com/api/v1/scans \\
+                {`curl -X POST ${instanceURL}/api/v1/scans \\
   -H "Authorization: Bearer <your-token>" \\
   -H "Content-Type: application/json" \\
   -d '{"image": "registry.example.com/my-app:latest"}'`}

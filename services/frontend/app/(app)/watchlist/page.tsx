@@ -194,13 +194,17 @@ function ScheduleSummary({
   item: WatchlistItem;
   hourCycle: HourCyclePreference;
 }) {
+  const timezone = item.timezone || 'UTC';
+  const schedule = cronToHuman(item.schedule ?? '', { timezone: item.timezone, hourCycle });
   return (
     <div className="min-w-0 space-y-0.5 lg:w-40">
       <p className="flex items-center gap-1.5 text-sm text-foreground">
         <Clock01Icon size={12} className="shrink-0 text-muted-foreground" />
-        {cronToHuman(item.schedule ?? '', { timezone: item.timezone, hourCycle })}
+        {schedule}
       </p>
-      <p className="truncate text-xs text-muted-foreground">{item.timezone || 'UTC'}</p>
+      {schedule.includes(timezone) ? null : (
+        <p className="truncate text-xs text-muted-foreground">{timezone}</p>
+      )}
     </div>
   );
 }

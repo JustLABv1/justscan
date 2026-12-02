@@ -45,6 +45,16 @@ function formatLocaleDate(
 }
 
 /**
+ * Go serialises an unset `time.Time` as `0001-01-01T00:00:00Z`. Treat that,
+ * like an empty value, as "no timestamp" instead of rendering "Jan 1, 1".
+ */
+export function hasTimestamp(dateString: string | null | undefined): dateString is string {
+  if (!dateString) return false;
+  const date = new Date(dateString);
+  return isNaN(date.getTime()) || date.getUTCFullYear() > 1;
+}
+
+/**
  * Returns a relative time string for dates within the last 7 days,
  * and falls back to a locale date string for older dates.
  */
@@ -52,7 +62,7 @@ export function timeAgo(
   dateString: string | null | undefined,
   formatOptions?: FormatOptions
 ): string {
-  if (!dateString) return '—';
+  if (!hasTimestamp(dateString)) return '—';
   const date = new Date(dateString);
   if (isNaN(date.getTime())) return dateString;
 
@@ -80,7 +90,7 @@ export function timeUntil(
   dateString: string | null | undefined,
   formatOptions?: FormatOptions
 ): string {
-  if (!dateString) return '—';
+  if (!hasTimestamp(dateString)) return '—';
   const date = new Date(dateString);
   if (isNaN(date.getTime())) return dateString;
 
@@ -114,7 +124,7 @@ export function fullDate(
   dateString: string | null | undefined,
   formatOptions?: FormatOptions
 ): string {
-  if (!dateString) return '';
+  if (!hasTimestamp(dateString)) return '';
   const date = new Date(dateString);
   if (isNaN(date.getTime())) return dateString;
   return formatLocaleDate(date, { dateStyle: 'medium', timeStyle: 'short' }, formatOptions);
@@ -126,7 +136,7 @@ export function fullDate(
  * the server and a user's browser locale/timezone.
  */
 export function formatDateOnly(dateString: string | null | undefined): string {
-  if (!dateString) return '—';
+  if (!hasTimestamp(dateString)) return '—';
   const date = new Date(dateString);
   if (isNaN(date.getTime())) return dateString;
   return stableDateFormatter.format(date);

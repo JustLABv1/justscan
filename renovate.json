@@ -86,6 +86,13 @@
       "groupName": "go indirect dependencies",
       "schedule": ["before 6am on monday"],
       "minimumReleaseAge": "2 days"
+    },
+    {
+      "description": "Indirect Go major versions must be adopted by upstream importers; replacing their module paths drops still-required versions",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["indirect"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ],
 

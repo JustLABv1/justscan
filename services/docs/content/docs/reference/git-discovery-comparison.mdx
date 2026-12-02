@@ -1,0 +1,19 @@
+---
+title: Git discovery comparison API
+description: Compare saved Git discovery snapshots and inspect historical image references.
+---
+
+`GET /api/v1/git-repositories/{id}/runs/{runId}/discovery-changes` returns a read-only comparison for a completed dry-run discovery. It requires authentication and the same repository access as the repository detail and run endpoints. The run must belong to the requested repository.
+
+| Field          | Meaning                                                                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `previous_run` | The preceding completed dry run for the same repository and Git ref, or `null` if there is none.                                                                                                             |
+| `added`        | Full image references in the requested snapshot but not in `previous_run`.                                                                                                                                   |
+| `removed`      | Full references in `previous_run` but not in the requested snapshot.                                                                                                                                         |
+| `not_found`    | References from any earlier completed dry run of the same Git ref that are absent from the requested snapshot. Each contains the last observed run-image fields, including `locations`, plus `last_seen_at`. |
+
+The first successful discovery returns `previous_run: null` and empty arrays. An empty successful snapshot is valid and may mark earlier references as absent. Failed, cancelled, and in-progress discoveries, and ordinary scan runs, are excluded from the comparison history. The endpoint returns `400` for an invalid run ID or a run that is not a completed dry run, `404` for a run outside the requested repository or one that does not exist, and `500` if comparison data cannot be read. Repository access errors follow the existing repository endpoint behavior.
+
+References are compared exactly, including tag and digest. Changing a Git ref starts a separate comparison history; changing discovery settings on the same ref can add or remove results. The endpoint does not delete or update scan evidence, registry selections, exclusions, or snapshots. No database migration or new configuration is required.
+
+See [Git repository discovery](../scan-and-analyze/gitops) for the operator workflow.

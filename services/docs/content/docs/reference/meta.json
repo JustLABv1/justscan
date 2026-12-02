@@ -1,4 +1,10 @@
 {
   "title": "Reference",
-  "pages": ["backend-configuration", "cli-environment-and-exit-codes", "roles-and-token-scopes", "release-images"]
+  "pages": [
+    "backend-configuration",
+    "cli-environment-and-exit-codes",
+    "roles-and-token-scopes",
+    "release-images",
+    "git-discovery-comparison"
+  ]
 }

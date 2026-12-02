@@ -1,7 +1,7 @@
 'use client';
 
 import { Card, Button } from '@/components/ui';
-import { Badge } from '@/components/ui/badge';
+import { Badge } from '@/components/panelui/badge';
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useId } from 'react';
@@ -123,16 +123,15 @@ export function StatCard({
         {trend ? (
           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <Badge
-              radius="default"
               variant={
                 trend.tone === 'success'
-                  ? 'success-light'
+                  ? 'success'
                   : trend.tone === 'danger'
-                    ? 'destructive-light'
+                    ? 'destructive'
                     : 'secondary'
               }
-              size="lg"
-              className="gap-1 border px-1.5 tabular-nums"
+              size="md"
+              className="gap-1 tabular-nums"
             >
               <TrendIcon aria-hidden className="size-3.5" />
               <span className="sr-only">

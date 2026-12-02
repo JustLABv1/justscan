@@ -2,19 +2,14 @@
 
 import * as React from 'react';
 import * as Aria from 'react-aria-components';
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  LoaderCircle,
-  Search,
-  X,
-  Check,
-  Minus,
-  Info,
-} from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Search, X, Check, Minus } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Badge as ReuiBadge } from './badge';
+import { Alert as PanelAlert, type AlertTone } from '@/components/panelui/alert';
+import { Avatar as PanelAvatar } from '@/components/panelui/avatar';
+import { Badge as PanelBadge, type BadgeVariant } from '@/components/panelui/badge';
+import { Spinner as PanelSpinner } from '@/components/panelui/spinner';
+import { Switch as PanelSwitch } from '@/components/panelui/switch';
+import { Textarea as PanelTextarea } from '@/components/panelui/textarea';
 import { Button, buttonVariants } from './button';
 export { Button, buttonVariants };
 export type { Key, SortDescriptor } from 'react-aria-components';
@@ -28,7 +23,7 @@ import {
   CardContent,
   CardFooter,
 } from './card';
-import { NOVA_INPUT, NOVA_TEXTAREA } from './nova-styles';
+import { NOVA_INPUT } from './nova-styles';
 
 type BoxProps = React.ComponentProps<'div'> & { variant?: string; orientation?: string };
 function Box({ variant: _variant, orientation: _orientation, ...props }: BoxProps) {
@@ -111,6 +106,18 @@ export function Separator({
     />
   );
 }
+/**
+ * A static label. It keeps the app's `color`/`size` call shape and draws the
+ * PanelUI Badge: PanelUI's own Chip is a control (a toggle or a removable
+ * value), and these labels are never pressed.
+ */
+const CHIP_BADGE_VARIANT: Record<string, BadgeVariant> = {
+  default: 'secondary',
+  accent: 'info',
+  success: 'success',
+  warning: 'warning',
+  danger: 'destructive',
+};
 export const Chip = Object.assign(
   function Chip({
     color = 'default',
@@ -123,16 +130,11 @@ export const Chip = Object.assign(
     size?: string;
     variant?: string;
   }) {
-    const tones = { accent: 'primary', danger: 'destructive', default: 'invert' };
-    const tone = tones[color as keyof typeof tones] ?? color;
-    const badgeVariant =
-      color === 'default' ? 'secondary' : `${tone}-${variant === 'soft' ? 'light' : 'outline'}`;
     return (
-      <ReuiBadge
+      <PanelBadge
         {...props}
-        radius="full"
-        size={size === 'sm' ? 'default' : 'lg'}
-        variant={badgeVariant as React.ComponentProps<typeof ReuiBadge>['variant']}
+        size={size === 'lg' ? 'md' : 'sm'}
+        variant={variant === 'outline' ? 'outline' : (CHIP_BADGE_VARIANT[color] ?? 'secondary')}
         className={className}
       />
     );
@@ -179,18 +181,23 @@ export const Badge = Object.assign(
   },
   { Anchor: part('span', 'relative inline-flex') }
 );
+/** The PanelUI ring spinner; `sm` is the inline size, anything else the block size. */
 export function Spinner({
   size = 'md',
   color: _color,
   className,
-  ...props
-}: Omit<React.ComponentProps<'svg'>, 'color'> & { size?: string; color?: string }) {
+  'aria-label': ariaLabel,
+}: {
+  size?: string;
+  color?: string;
+  className?: string;
+  'aria-label'?: string;
+}) {
   return (
-    <LoaderCircle
-      role="status"
-      aria-label="Loading"
-      className={cn('animate-spin', size === 'sm' ? 'size-4' : 'size-6', className)}
-      {...props}
+    <PanelSpinner
+      size={size === 'sm' ? 'md' : 'lg'}
+      label={ariaLabel ?? 'Loading'}
+      className={className}
     />
   );
 }
@@ -201,32 +208,43 @@ export function Skeleton({
 }: BoxProps & { animationType?: string }) {
   return <div className={cn('animate-pulse rounded-md bg-secondary', className)} {...props} />;
 }
+const ALERT_TONE: Record<string, AlertTone> = {
+  default: 'neutral',
+  accent: 'info',
+  success: 'success',
+  warning: 'warning',
+  danger: 'destructive',
+};
+/**
+ * The app's `status` alert drawn by PanelUI's Alert in its `plain` look, the
+ * one meant for inside a page or a form. PanelUI lays the parts out by column,
+ * so `Content` dissolves into the grid and anything that is not a title or a
+ * description joins the text column.
+ */
 export const Alert = Object.assign(
-  function Alert({ className, status = 'default', ...props }: BoxProps & { status?: string }) {
+  function Alert({
+    className,
+    status = 'default',
+    variant: _variant,
+    orientation: _orientation,
+    ...props
+  }: BoxProps & { status?: string }) {
     return (
-      <div
-        role="alert"
-        data-status={status}
-        className={cn(
-          'relative flex gap-3 rounded-lg border border-border p-4 text-sm',
-          status === 'danger' && 'border-destructive/40 bg-destructive/5 text-destructive',
-          status === 'success' && 'border-success/40 bg-success/5 text-success-foreground',
-          status === 'warning' && 'border-warning/40 bg-warning/5 text-warning-foreground',
-          status === 'accent' && 'border-primary/40 bg-primary/5 text-primary',
-          className
-        )}
+      <PanelAlert
+        tone={ALERT_TONE[status] ?? 'neutral'}
+        variant="plain"
+        className={className}
         {...props}
       />
     );
   },
   {
-    Content: part('div', 'min-w-0 flex-1'),
-    Title: part('h3', 'font-medium'),
-    Description: part('div', 'text-sm opacity-80'),
-    Indicator: ({ children, className, ...props }: React.ComponentProps<'span'>) => (
-      <span aria-hidden className={cn('shrink-0', className)} {...props}>
-        {children ?? <Info className="size-4" />}
-      </span>
+    Content: part('div', 'contents [&>*:not([data-slot])]:col-start-2'),
+    Title: PanelAlert.Title,
+    Description: PanelAlert.Description,
+    Actions: PanelAlert.Actions,
+    Indicator: ({ children, className }: { children?: React.ReactNode; className?: string }) => (
+      <PanelAlert.Icon className={className}>{children}</PanelAlert.Icon>
     ),
   }
 );
@@ -324,24 +342,48 @@ export const Breadcrumbs = Object.assign(
     ),
   }
 );
+/** Pulls the text out of an `Avatar.Fallback` child. */
+function fallbackText(children: React.ReactNode): string | undefined {
+  let text: string | undefined;
+  React.Children.forEach(children, (child) => {
+    if (React.isValidElement<{ children?: React.ReactNode }>(child)) {
+      const inner = child.props.children;
+      if (typeof inner === 'string' || typeof inner === 'number') text = String(inner);
+    }
+  });
+  return text;
+}
+/**
+ * PanelUI's Avatar under the old `<Avatar><Avatar.Fallback>J</Avatar.Fallback></Avatar>`
+ * shape. Pass `name` so the tint matches the same person everywhere else.
+ */
 export const Avatar = Object.assign(
   function Avatar({
     className,
-    size: _size,
+    size,
     color: _color,
-    ...props
-  }: BoxProps & { size?: string; color?: string }) {
+    variant: _variant,
+    name,
+    children,
+  }: {
+    className?: string;
+    size?: string;
+    color?: string;
+    variant?: string;
+    name?: string;
+    children?: React.ReactNode;
+  }) {
+    const text = fallbackText(children);
     return (
-      <div
-        className={cn(
-          'flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary',
-          className
-        )}
-        {...props}
+      <PanelAvatar
+        name={name ?? text}
+        fallback={name ? undefined : text}
+        size={size === 'sm' ? 'sm' : size === 'lg' ? 'lg' : 'md'}
+        className={className}
       />
     );
   },
-  { Fallback: part('span', 'text-xs font-medium') }
+  { Fallback: part('span') }
 );
 
 export const Input = ({
@@ -351,14 +393,18 @@ export const Input = ({
 }: React.ComponentProps<typeof Aria.Input> & { variant?: string }) => (
   <Aria.Input className={cn(NOVA_INPUT, typeof className === 'string' && className)} {...props} />
 );
+/** PanelUI's growing textarea; `rows` becomes the starting height. */
 export const TextArea = ({
   className,
   variant: _variant,
   fullWidth: _fullWidth,
+  rows,
   ...props
-}: React.ComponentProps<typeof Aria.TextArea> & { variant?: string; fullWidth?: boolean }) => (
-  <Aria.TextArea
-    className={cn(NOVA_TEXTAREA, typeof className === 'string' && className)}
+}: Omit<React.ComponentProps<'textarea'>, 'size'> & { variant?: string; fullWidth?: boolean }) => (
+  <PanelTextarea
+    minRows={rows ?? 3}
+    maxRows={Math.max(rows ?? 3, 12)}
+    className={typeof className === 'string' ? className : undefined}
     {...props}
   />
 );
@@ -488,45 +534,87 @@ export const AriaCheckbox = Object.assign(
     Content: part('span', 'inline-flex items-center gap-2'),
   }
 );
+type SwitchState = {
+  id?: string;
+  checked?: boolean;
+  defaultChecked?: boolean;
+  onChange?: (checked: boolean) => void;
+  disabled?: boolean;
+  label?: string;
+  size?: 'sm' | 'md' | 'lg';
+};
+const SwitchStateContext = React.createContext<SwitchState>({});
+/**
+ * PanelUI's Switch under the app's `isSelected`/`onChange` shape. The old
+ * `Control` renders the switch, `Thumb` is drawn by it, and the whole row is a
+ * label so pressing the text flips it too.
+ */
 export const Switch = Object.assign(
   function Switch({
     className,
-    size: _size,
-    ...props
-  }: React.ComponentProps<typeof Aria.Switch> & { size?: string }) {
+    size,
+    id,
+    isSelected,
+    defaultSelected,
+    onChange,
+    isDisabled,
+    'aria-label': ariaLabel,
+    children,
+  }: {
+    className?: string;
+    size?: string;
+    id?: string;
+    isSelected?: boolean;
+    defaultSelected?: boolean;
+    onChange?: (selected: boolean) => void;
+    isDisabled?: boolean;
+    'aria-label'?: string;
+    children?: React.ReactNode;
+  }) {
+    const state: SwitchState = {
+      id,
+      checked: isSelected,
+      defaultChecked: defaultSelected,
+      onChange,
+      disabled: isDisabled,
+      label: ariaLabel,
+      size: size === 'sm' ? 'sm' : size === 'lg' ? 'lg' : 'md',
+    };
     return (
-      <Aria.Switch
-        className={cn(
-          'group inline-flex cursor-pointer items-center gap-3 text-sm data-[disabled]:opacity-50',
-          typeof className === 'string' && className
-        )}
-        {...props}
-      />
+      <SwitchStateContext.Provider value={state}>
+        <label
+          className={cn(
+            'inline-flex cursor-pointer items-center gap-3 text-sm',
+            isDisabled && 'cursor-not-allowed opacity-50',
+            className
+          )}
+        >
+          {children ?? <SwitchControl />}
+        </label>
+      </SwitchStateContext.Provider>
     );
   },
   {
-    Control: ({ children, className, ...props }: React.ComponentProps<'span'>) => (
-      <span
-        className={cn(
-          'inline-flex h-[18.4px] w-8 shrink-0 items-center rounded-full border border-transparent bg-input transition-colors group-data-[selected]:bg-primary group-data-[focus-visible]:ring-3 group-data-[focus-visible]:ring-ring/50',
-          className
-        )}
-        {...props}
-      >
-        {children}
-      </span>
-    ),
-    Thumb: ({ className }: { className?: string }) => (
-      <span
-        className={cn(
-          'size-4 translate-x-0 rounded-full bg-background shadow-sm transition-transform group-data-[selected]:translate-x-3.5',
-          className
-        )}
-      />
-    ),
+    Control: SwitchControl,
+    Thumb: () => null,
     Content: part('span', 'inline-flex items-center gap-2'),
   }
 );
+function SwitchControl({ className }: { className?: string; children?: React.ReactNode }) {
+  const state = React.useContext(SwitchStateContext);
+  return (
+    <PanelSwitch
+      id={state.id}
+      checked={state.checked}
+      defaultChecked={state.defaultChecked}
+      onCheckedChange={(checked) => state.onChange?.(checked)}
+      disabled={state.disabled}
+      label={state.label}
+      size={state.size}
+      className={className}
+    />
+  );
+}
 export const RadioGroup = ({
   variant: _variant,
   ...props

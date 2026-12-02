@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Card } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { RollingNumber } from '@/components/panelui/rolling-number';
 import { StatusDot, type StatusDotTone } from '@/components/ui/status-dot';
 
 /** One bordered card containing divided statistic cells. */
@@ -71,7 +72,8 @@ export function StatStripItem({
             mono && 'font-mono'
           )}
         >
-          {value}
+          {/* Numbers roll digit by digit when they change; text is shown as given. */}
+          {typeof value === 'number' ? <RollingNumber value={value} /> : value}
         </span>
         {trend ? (
           <span

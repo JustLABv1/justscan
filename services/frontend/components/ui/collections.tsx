@@ -2,6 +2,8 @@
 
 import * as React from 'react';
 import * as Aria from 'react-aria-components';
+import { Menu as PanelMenu } from '@/components/panelui/menu';
+import { Tabs as PanelTabs } from '@/components/panelui/tabs';
 import { Check, ArrowDown, ArrowUp, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Indicator, Input } from './primitives';
@@ -12,7 +14,6 @@ import {
   NOVA_DROPDOWNMENUITEM,
   NOVA_TABLEHEAD,
   NOVA_TABLECELL,
-  NOVA_TABSTRIGGER,
 } from './nova-styles';
 
 const popupClass =
@@ -167,62 +168,139 @@ export const Autocomplete = Object.assign(AriaSelect, {
   },
 });
 
-const menuActionContext = React.createContext<((key: Aria.Key) => void) | undefined>(undefined);
-export const Dropdown = Object.assign(Aria.MenuTrigger, {
-  Trigger: ({ className, ...props }: Aria.ButtonProps) => (
-    <Aria.Button
-      className={cn(
-        'inline-flex items-center justify-center',
-        typeof className === 'string' && className
-      )}
-      {...props}
-    />
-  ),
-  Popover: AriaSelect.Popover,
-  Menu: function Menu<T extends object>({
-    onAction,
-    className,
-    ...props
-  }: Aria.MenuProps<T> & { onAction?: (key: Aria.Key) => void }) {
-    return (
-      <menuActionContext.Provider value={onAction}>
-        <Aria.Menu
-          className={cn('outline-none', typeof className === 'string' && className)}
+type DropdownMenuState = {
+  onAction?: (key: Aria.Key) => void;
+  selected?: Set<Aria.Key>;
+};
+const dropdownMenuContext = React.createContext<DropdownMenuState>({});
+const dropdownItemSelected = React.createContext(false);
+
+/** "bottom end" / "right bottom" → PanelUI's side and align. */
+function placementOf(placement?: string) {
+  const [side = 'bottom', edge] = (placement ?? 'bottom').split(' ');
+  const align =
+    edge === 'end' || edge === 'bottom' || edge === 'right'
+      ? 'end'
+      : edge === 'start' || edge === 'top' || edge === 'left'
+        ? 'start'
+        : 'start';
+  return { side: side as 'top' | 'bottom' | 'left' | 'right', align: align as 'start' | 'end' };
+}
+
+/**
+ * PanelUI's Menu under the app's React Aria call shape: `Dropdown.Trigger`,
+ * `Dropdown.Popover placement`, `Dropdown.Menu onAction`, `Dropdown.Item id`.
+ * Pressing an item calls `onAction` with its `id`; a single-selection menu
+ * marks the chosen item through `Dropdown.ItemIndicator`.
+ */
+export const Dropdown = Object.assign(
+  function Dropdown({ children }: { children?: React.ReactNode }) {
+    return <PanelMenu>{children}</PanelMenu>;
+  },
+  {
+    Trigger: function Trigger({
+      className,
+      isDisabled,
+      children,
+      ...props
+    }: Omit<React.ComponentProps<'button'>, 'className' | 'disabled'> & {
+      className?: string;
+      isDisabled?: boolean;
+    }) {
+      return (
+        <PanelMenu.Trigger
+          className={cn('inline-flex items-center justify-center', className)}
+          disabled={isDisabled}
           {...props}
+        >
+          {children}
+        </PanelMenu.Trigger>
+      );
+    },
+    Popover: function Popover({
+      placement,
+      className,
+      children,
+    }: {
+      placement?: string;
+      className?: string;
+      children?: React.ReactNode;
+    }) {
+      return (
+        <PanelMenu.Content {...placementOf(placement)} className={className}>
+          {children}
+        </PanelMenu.Content>
+      );
+    },
+    Menu: function Menu({
+      onAction,
+      selectedKeys,
+      children,
+    }: {
+      onAction?: (key: Aria.Key) => void;
+      selectionMode?: 'single' | 'multiple' | 'none';
+      selectedKeys?: Iterable<Aria.Key>;
+      'aria-label'?: string;
+      className?: string;
+      children?: React.ReactNode;
+    }) {
+      const value = React.useMemo(
+        () => ({ onAction, selected: selectedKeys ? new Set(selectedKeys) : undefined }),
+        [onAction, selectedKeys]
+      );
+      return <dropdownMenuContext.Provider value={value}>{children}</dropdownMenuContext.Provider>;
+    },
+    Item: function Item({
+      id,
+      variant,
+      isDisabled,
+      onAction,
+      textValue,
+      className,
+      children,
+    }: {
+      id?: Aria.Key;
+      variant?: string;
+      isDisabled?: boolean;
+      onAction?: () => void;
+      textValue?: string;
+      className?: string;
+      children?: React.ReactNode;
+    }) {
+      const menu = React.useContext(dropdownMenuContext);
+      const selected = id != null && Boolean(menu.selected?.has(id));
+      return (
+        <dropdownItemSelected.Provider value={selected}>
+          <PanelMenu.Item
+            variant={variant === 'danger' ? 'destructive' : 'default'}
+            disabled={isDisabled}
+            label={textValue}
+            data-selected={selected ? '' : undefined}
+            className={className}
+            onClick={() => {
+              onAction?.();
+              if (id != null) menu.onAction?.(id);
+            }}
+          >
+            {children}
+          </PanelMenu.Item>
+        </dropdownItemSelected.Provider>
+      );
+    },
+    Section: function Section({ children }: { children?: React.ReactNode }) {
+      return <PanelMenu.Group>{children}</PanelMenu.Group>;
+    },
+    ItemIndicator: function ItemIndicator() {
+      const selected = React.useContext(dropdownItemSelected);
+      return (
+        <Check
+          aria-hidden
+          className={cn('ms-auto size-4', selected ? 'opacity-100' : 'opacity-0')}
         />
-      </menuActionContext.Provider>
-    );
-  },
-  Item: function Item<T extends object>({
-    variant,
-    onAction,
-    id,
-    className,
-    ...props
-  }: Aria.MenuItemProps<T> & { variant?: string }) {
-    const action = React.useContext(menuActionContext);
-    return (
-      <Aria.MenuItem
-        id={id}
-        onAction={() => {
-          onAction?.();
-          if (id != null) action?.(id);
-        }}
-        className={cn(
-          'group',
-          itemClass,
-          variant === 'danger' && 'text-destructive',
-          typeof className === 'string' && className
-        )}
-        {...props}
-      />
-    );
-  },
-  Section: Aria.MenuSection,
-  ItemIndicator: () => (
-    <Check aria-hidden className="size-4 opacity-0 group-data-[selected]:opacity-100" />
-  ),
-});
+      );
+    },
+  }
+);
 export const TagGroup = Object.assign(Aria.TagGroup, { List: Aria.TagList });
 export function Tag({
   children,
@@ -402,41 +480,91 @@ export const Table = Object.assign(
     LoadMoreContent: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   }
 );
+/**
+ * PanelUI's Tabs under the app's React Aria call shape (`selectedKey`,
+ * `onSelectionChange`, `Tabs.Tab id`, `Tabs.Panel id`). `variant="underline"`
+ * is for the sections of a page; the default segmented track is for switching
+ * what one panel shows.
+ */
 export const Tabs = Object.assign(
-  function Tabs({ className, variant: _variant, ...props }: Aria.TabsProps & { variant?: string }) {
+  function Tabs({
+    className,
+    variant,
+    selectedKey,
+    defaultSelectedKey,
+    onSelectionChange,
+    children,
+  }: {
+    className?: string;
+    variant?: string;
+    selectedKey?: Aria.Key | null;
+    defaultSelectedKey?: Aria.Key;
+    onSelectionChange?: (key: Aria.Key) => void;
+    'aria-label'?: string;
+    children?: React.ReactNode;
+  }) {
     return (
-      <Aria.Tabs
-        className={cn('flex flex-col gap-2', typeof className === 'string' && className)}
-        {...props}
-      />
+      <PanelTabs
+        variant={
+          variant === 'underline' ? 'underline' : variant === 'pills' ? 'pills' : 'segmented'
+        }
+        value={selectedKey ?? undefined}
+        defaultValue={defaultSelectedKey}
+        onValueChange={(value) => onSelectionChange?.(value as Aria.Key)}
+        className={cn('flex flex-col gap-2', className)}
+      >
+        {children}
+      </PanelTabs>
     );
   },
   {
     ListContainer: ({ children, className }: React.ComponentProps<'div'>) => (
       <div className={className}>{children}</div>
     ),
-    List: function List<T extends object>({ className, ...props }: Aria.TabListProps<T>) {
+    List: function List({
+      className,
+      children,
+      'aria-label': ariaLabel,
+    }: {
+      className?: string;
+      children?: React.ReactNode;
+      'aria-label'?: string;
+    }) {
       return (
-        <Aria.TabList
-          className={cn(
-            'inline-flex h-8 w-fit items-center justify-center rounded-lg bg-muted p-[3px] text-muted-foreground',
-            typeof className === 'string' && className
-          )}
-          {...props}
-        />
+        <PanelTabs.List aria-label={ariaLabel} className={className}>
+          {children}
+        </PanelTabs.List>
       );
     },
-    Tab: ({ className, ...props }: Aria.TabProps) => (
-      <Aria.Tab
-        className={cn(
-          NOVA_TABSTRIGGER +
-            ' cursor-pointer data-[selected]:bg-background data-[selected]:text-foreground',
-          typeof className === 'string' && className
-        )}
-        {...props}
-      />
+    Tab: ({
+      id,
+      className,
+      isDisabled,
+      children,
+    }: {
+      id: Aria.Key;
+      className?: string;
+      isDisabled?: boolean;
+      children?: React.ReactNode;
+    }) => (
+      <PanelTabs.Trigger value={id} disabled={isDisabled} className={className}>
+        {children}
+      </PanelTabs.Trigger>
     ),
     Indicator: () => null,
-    Panel: Aria.TabPanel,
+    Badge: PanelTabs.Badge,
+    Panel: ({
+      id,
+      className,
+      children,
+    }: {
+      id: Aria.Key;
+      className?: string;
+      children?: React.ReactNode;
+    }) => (
+      <PanelTabs.Content value={id} className={className}>
+        {children}
+      </PanelTabs.Content>
+    ),
   }
 );

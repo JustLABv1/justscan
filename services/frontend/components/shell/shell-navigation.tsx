@@ -4,6 +4,7 @@ import { NavRail, useNavRail } from '@/components/panelui/nav-rail';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
 import { BackgroundProcessCenter } from '@/components/background-process-center';
 import { Logo } from '@/components/logo';
+import { Avatar as PanelAvatar } from '@/components/panelui/avatar';
 import { Button, Tooltip } from '@/components/ui';
 import type { Org, OrgInvite, WorkScope } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -24,10 +25,6 @@ import { isActiveRoute, type NavGroup, type NavItem } from './nav-config';
 import { UserMenu } from './user-menu';
 
 export type ShellUser = { id?: string; username?: string; email?: string; role?: string } | null;
-
-export function accountInitial(user: ShellUser) {
-  return (user?.username ?? user?.email ?? 'U')[0]?.toUpperCase() ?? 'U';
-}
 
 export function ShellTooltip({
   label,
@@ -325,12 +322,7 @@ export function ShellNavigation({
                 folded ? 'justify-center px-0' : 'px-1.5'
               )}
             >
-              <span
-                aria-hidden
-                className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-sm font-semibold text-primary"
-              >
-                {accountInitial(user)}
-              </span>
+              <PanelAvatar name={accountName} size="sm" className="shrink-0" />
               {!folded ? (
                 <>
                   <span className="min-w-0 flex-1">

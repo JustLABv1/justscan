@@ -33,6 +33,7 @@ import {
 } from '@/components/ui';
 import { Download01Icon, FilterIcon, GitBranchIcon, PackageIcon } from 'hugeicons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { StatusAlert } from '@/components/ui/form-alert';
 
 type SBOMWorkspaceProps = {
   loadComponents: (
@@ -326,12 +327,7 @@ export function SBOMWorkspace({
   return (
     <div className="space-y-4">
       {document?.diagnostic ? (
-        <Card className="border border-warning/30 bg-warning/10 p-4 text-sm text-warning-foreground">
-          <div className="flex items-start gap-3">
-            <PackageIcon className="mt-0.5 shrink-0" size={18} />
-            <p>{document.diagnostic}</p>
-          </div>
-        </Card>
+        <StatusAlert status="warning" description={document.diagnostic} />
       ) : null}
       <Card className="overflow-hidden gap-0 py-0">
         <div className="border-b border-border p-4">
@@ -728,11 +724,7 @@ export function SBOMWorkspace({
                 <DetailSheet.CloseTrigger />
               </DetailSheet.Header>
               <DetailSheet.Body className="space-y-6">
-                {detailError ? (
-                  <Card className="border border-warning/30 bg-warning/10 p-3 text-sm text-warning-foreground">
-                    {detailError}
-                  </Card>
-                ) : null}
+                {detailError ? <StatusAlert status="warning" description={detailError} /> : null}
                 <section>
                   <h3 className="text-sm font-semibold">Package evidence</h3>
                   <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">

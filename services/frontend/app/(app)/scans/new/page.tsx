@@ -38,6 +38,7 @@ import {
   Select,
   SearchableSelect,
   TextArea,
+  Spinner,
 } from '@/components/ui';
 import {
   ArrowDown01Icon,
@@ -1029,7 +1030,7 @@ export default function NewScanPage() {
               className="inline-flex shrink-0 items-center gap-2"
             >
               {creating ? (
-                <div className="size-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                <Spinner size="sm" className="text-white" />
               ) : (
                 <ArrowRight01Icon size={16} />
               )}

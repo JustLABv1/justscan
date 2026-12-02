@@ -302,7 +302,7 @@ export default function ComparePage() {
     <Suspense
       fallback={
         <div className="flex items-center justify-center h-64">
-          <div className="size-7 rounded-full border-2 border-border dark:border-border border-t-primary animate-spin" />
+          <Spinner size="md" />
         </div>
       }
     >

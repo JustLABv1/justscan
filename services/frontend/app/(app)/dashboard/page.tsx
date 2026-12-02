@@ -639,7 +639,7 @@ export default function DashboardPage() {
       <StatStrip className="lg:grid-cols-6">
         <StatStripItem
           label="Scan runs"
-          value={stats.total_scans.toLocaleString()}
+          value={stats.total_scans}
           hint="Across workspace history"
           onPress={() => router.push('/scans')}
         />
@@ -647,7 +647,7 @@ export default function DashboardPage() {
           featured
           label="Critical + high"
           tone="danger"
-          value={criticalHighCount.toLocaleString()}
+          value={criticalHighCount}
           trend={criticalHighTrend ?? undefined}
           hint="Findings in scan history"
           onPress={() => router.push('/scans?sort=risk_desc')}
@@ -655,15 +655,13 @@ export default function DashboardPage() {
         <StatStripItem
           label="Policy failures"
           tone="warning"
-          value={policyFailures.today.toLocaleString()}
+          value={policyFailures.today}
           hint="Recorded today"
           onPress={() => router.push('/scans?policy=fail')}
         />
         <StatStripItem
           label="Active scans"
-          value={(
-            (stats.status_counts.running ?? 0) + (stats.status_counts.pending ?? 0)
-          ).toLocaleString()}
+          value={(stats.status_counts.running ?? 0) + (stats.status_counts.pending ?? 0)}
           hint="Running or queued"
           onPress={() => openBackgroundProcessCenter()}
         />

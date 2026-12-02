@@ -315,7 +315,7 @@ justscan scan "registry.example.com/my-app:1.2.3" \\
                 ) : null}
                 {token ? (
                   <>
-                    <Alert status="warning" className="border-warning/40 bg-warning/15">
+                    <Alert status="warning">
                       <Alert.Indicator />
                       <Alert.Content>
                         <Alert.Title>Copy this token now</Alert.Title>

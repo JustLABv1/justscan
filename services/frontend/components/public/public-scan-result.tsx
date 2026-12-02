@@ -87,24 +87,16 @@ export function SeveritySummary({
       <StatStrip className="md:grid-cols-4 lg:grid-cols-4">
         <StatStripItem
           label="Critical"
-          value={counts.critical.toLocaleString()}
+          value={counts.critical}
           tone={counts.critical ? 'danger' : 'muted'}
         />
-        <StatStripItem
-          label="High"
-          value={counts.high.toLocaleString()}
-          tone={counts.high ? 'warning' : 'muted'}
-        />
+        <StatStripItem label="High" value={counts.high} tone={counts.high ? 'warning' : 'muted'} />
         <StatStripItem
           label="Medium"
-          value={counts.medium.toLocaleString()}
+          value={counts.medium}
           tone={counts.medium ? 'accent' : 'muted'}
         />
-        <StatStripItem
-          label="Low"
-          value={counts.low.toLocaleString()}
-          tone={counts.low ? 'neutral' : 'muted'}
-        />
+        <StatStripItem label="Low" value={counts.low} tone={counts.low ? 'neutral' : 'muted'} />
       </StatStrip>
     </section>
   );

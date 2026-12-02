@@ -1338,13 +1338,11 @@ export default function GitRepositoryDetailPage() {
       <Tabs
         selectedKey={detailView}
         onSelectionChange={(key) => setDetailView(String(key))}
+        variant="underline"
         className="gap-4"
       >
-        <Tabs.ListContainer className="overflow-x-auto border-b border-border">
-          <Tabs.List
-            aria-label="Repository views"
-            className="h-10 min-w-max gap-4 rounded-none bg-transparent p-0"
-          >
+        <Tabs.ListContainer>
+          <Tabs.List aria-label="Repository views">
             {[
               { id: 'images', label: 'Images' },
               { id: 'review', label: 'Discovery review' },
@@ -1352,16 +1350,10 @@ export default function GitRepositoryDetailPage() {
               { id: 'configuration', label: 'Configuration' },
               { id: 'activity', label: 'Activity' },
             ].map((tab) => (
-              <Tabs.Tab
-                key={tab.id}
-                id={tab.id}
-                className="h-10 flex-none rounded-none border-0 border-b-2 border-transparent px-0 data-[selected]:border-foreground data-[selected]:bg-transparent data-[selected]:shadow-none dark:data-[selected]:bg-transparent"
-              >
+              <Tabs.Tab key={tab.id} id={tab.id}>
                 {tab.label}
                 {tab.id === 'review' && pendingCandidates.length > 0 ? (
-                  <span className="ml-1 rounded bg-warning/10 px-1.5 text-xs tabular-nums text-warning-foreground">
-                    {pendingCandidates.length}
-                  </span>
+                  <Tabs.Badge>{pendingCandidates.length}</Tabs.Badge>
                 ) : null}
               </Tabs.Tab>
             ))}

@@ -159,11 +159,7 @@ export default function ProfilePage() {
         <Card.Content className="p-4 sm:p-5">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <Avatar size="lg" className="h-14 w-14">
-                <Avatar.Fallback>
-                  {(user?.username ?? user?.email ?? 'U')[0]?.toUpperCase() ?? 'U'}
-                </Avatar.Fallback>
-              </Avatar>
+              <Avatar size="lg" name={user?.username ?? user?.email ?? 'Account'} />
               <div>
                 <p className="text-base font-semibold text-foreground">
                   {username || email || 'Account user'}

@@ -54,6 +54,7 @@ import {
   Chip,
   Label,
   useOverlayState,
+  Spinner,
 } from '@/components/ui';
 import {
   Delete01Icon,
@@ -943,7 +944,7 @@ export default function RegistriesPage() {
                   </div>
                   {sharesLoading ? (
                     <div className="flex justify-center py-6">
-                      <div className="size-5 rounded-full border-2 border-border border-t-primary animate-spin" />
+                      <Spinner size="sm" />
                     </div>
                   ) : shares.length === 0 ? (
                     <p className="text-sm text-muted-foreground">No organization grants yet.</p>

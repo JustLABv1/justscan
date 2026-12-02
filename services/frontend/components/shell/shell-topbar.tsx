@@ -8,7 +8,7 @@ import { Search01Icon } from 'hugeicons-react';
 import { ChevronRight, Home } from 'lucide-react';
 import Link from 'next/link';
 
-import { accountInitial, type ShellUser } from './shell-navigation';
+import { type ShellUser } from './shell-navigation';
 import { UserMenu } from './user-menu';
 
 export const SHELL_GUTTER = 'px-4 md:px-5';
@@ -66,9 +66,7 @@ export function ShellTopbar({
           onLogout={onLogout}
           onRetakeTour={onRetakeTour}
         >
-          <Avatar variant="soft" color="accent" className="size-9">
-            <Avatar.Fallback>{accountInitial(user)}</Avatar.Fallback>
-          </Avatar>
+          <Avatar name={user?.username ?? user?.email ?? 'Account'} />
         </UserMenu>
       </div>
       {/* Page actions: own scrollable row on phones, inline on the right from md up. */}

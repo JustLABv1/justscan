@@ -515,9 +515,7 @@ function ScanOverviewMetric({
   tone?: 'default' | 'danger' | 'success';
   onPress?: () => void;
 }) {
-  return (
-    <StatStripItem label={label} value={value.toLocaleString()} tone={tone} onPress={onPress} />
-  );
+  return <StatStripItem label={label} value={value} tone={tone} onPress={onPress} />;
 }
 
 export default function ScanDetailPage() {
@@ -2273,7 +2271,7 @@ function ScanDetailContent() {
           variant="outline"
         >
           {cancelling ? (
-            <span className="size-3.5 animate-spin rounded-full border-2 border-destructive/30 border-t-destructive" />
+            <Spinner size="sm" className="text-destructive" />
           ) : (
             <Cancel01Icon size={15} />
           )}
@@ -2286,11 +2284,7 @@ function ScanDetailContent() {
           onPress={handleReScan}
           variant="primary"
         >
-          {reScanning ? (
-            <span className="size-3.5 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
-          ) : (
-            <Refresh01Icon size={15} />
-          )}
+          {reScanning ? <Spinner size="sm" /> : <Refresh01Icon size={15} />}
           Re-scan
         </Button>
       )}
@@ -2682,13 +2676,10 @@ function ScanDetailContent() {
           className="w-full"
           onSelectionChange={(key) => setActiveTab(String(key) as ScanTab)}
           selectedKey={activeTab}
-          variant="secondary"
+          variant="underline"
         >
-          <Tabs.ListContainer className="overflow-x-auto border-b border-border">
-            <Tabs.List
-              aria-label="Scan detail tabs"
-              className="min-w-max h-10 gap-4 rounded-none bg-transparent p-0"
-            >
+          <Tabs.ListContainer>
+            <Tabs.List aria-label="Scan detail tabs">
               {[
                 { id: 'vulns', label: 'Vulnerabilities', count: vulnTotal },
                 {
@@ -2700,18 +2691,9 @@ function ScanDetailContent() {
                 { id: 'timeline', label: 'Timeline', count: scan.step_logs?.length ?? 0 },
                 { id: 'details', label: 'Details', count: null },
               ].map((tab) => (
-                <Tabs.Tab
-                  key={tab.id}
-                  className="h-10 flex-none whitespace-nowrap rounded-none border-0 border-b-2 border-transparent px-0 data-[selected]:border-foreground data-[selected]:bg-transparent data-[selected]:shadow-none dark:data-[selected]:bg-transparent"
-                  id={tab.id}
-                >
+                <Tabs.Tab key={tab.id} id={tab.id}>
                   {tab.label}
-                  {tab.count !== null ? (
-                    <span className="ml-1 text-xs tabular-nums text-muted-foreground">
-                      {tab.count}
-                    </span>
-                  ) : null}
-                  <Tabs.Indicator />
+                  {tab.count != null ? <Tabs.Badge>{tab.count}</Tabs.Badge> : null}
                 </Tabs.Tab>
               ))}
             </Tabs.List>
@@ -3182,7 +3164,7 @@ function ScanDetailContent() {
                         {vulnLoading ? (
                           <div className="py-12 text-center">
                             <div className="flex justify-center">
-                              <div className="size-6 rounded-full border-2 border-border dark:border-border border-t-accent animate-spin" />
+                              <Spinner size="md" />
                             </div>
                           </div>
                         ) : (
@@ -4004,7 +3986,7 @@ function ScanDetailContent() {
                   </div>
                   {scanOrgGrantsLoading ? (
                     <div className="flex justify-center py-6">
-                      <div className="size-5 rounded-full border-2 border-border dark:border-border border-t-primary animate-spin" />
+                      <Spinner size="sm" />
                     </div>
                   ) : scanOrgGrants.length === 0 ? (
                     <p className="text-sm text-muted-foreground">No organization grants yet.</p>

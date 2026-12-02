@@ -131,11 +131,11 @@ function filterStarterSections(sections: StarterSection[], query: string) {
 
 function MessageAvatar({ role }: { role: 'user' | 'assistant' }) {
   return role === 'assistant' ? (
-    <Avatar className="size-10 shrink-0" color="accent" size="md" variant="soft">
+    <Avatar className="shrink-0" size="md">
       <Avatar.Fallback>AI</Avatar.Fallback>
     </Avatar>
   ) : (
-    <Avatar className="size-10 shrink-0" color="default" size="md" variant="soft">
+    <Avatar className="shrink-0" size="md">
       <Avatar.Fallback>ME</Avatar.Fallback>
     </Avatar>
   );

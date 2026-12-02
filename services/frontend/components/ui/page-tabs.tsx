@@ -1,7 +1,6 @@
 'use client';
 
-import { Tabs } from '@/components/ui';
-import { cn } from '@/lib/utils';
+import { Tabs as PanelTabs } from '@/components/panelui/tabs';
 import Link from 'next/link';
 
 type PageTabItem = {
@@ -30,35 +29,21 @@ export function PageTabs({ items, currentPath }: PageTabsProps) {
     return bestMatch;
   }, undefined);
 
+  // Section navigation: each tab is a link, the underline marks the current section.
   return (
-    <Tabs className="w-full" selectedKey={activeHref ?? items[0].href} variant="secondary">
-      <Tabs.ListContainer className="border-b border-border overflow-x-auto">
-        <Tabs.List
-          aria-label="Section navigation"
-          className={cn(
-            'w-full min-w-max gap-1',
-            '*:min-h-0 *:px-3 *:py-2.5 *:text-left *:text-sm *:font-medium'
-          )}
-        >
-          {items.map((item) => (
-            <Tabs.Tab
-              className="min-w-fit"
-              key={item.href}
-              href={item.href}
-              id={item.href}
-              render={(domProps: any) => <Link {...domProps} href={item.href} />}
-            >
-              <span title={item.description ?? item.label}>{item.label}</span>
-              <Tabs.Indicator />
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
-      </Tabs.ListContainer>
-      {items.map((item) => (
-        <Tabs.Panel key={item.href} className="hidden" id={item.href}>
-          <span className="sr-only">{item.label}</span>
-        </Tabs.Panel>
-      ))}
-    </Tabs>
+    <PanelTabs value={activeHref ?? items[0].href} variant="underline" className="w-full">
+      <PanelTabs.List aria-label="Section navigation" className="w-full">
+        {items.map((item) => (
+          <PanelTabs.Trigger
+            key={item.href}
+            value={item.href}
+            nativeButton={false}
+            render={<Link href={item.href} title={item.description ?? item.label} />}
+          >
+            {item.label}
+          </PanelTabs.Trigger>
+        ))}
+      </PanelTabs.List>
+    </PanelTabs>
   );
 }

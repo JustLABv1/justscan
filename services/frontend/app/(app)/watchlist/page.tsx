@@ -1363,9 +1363,7 @@ export default function WatchlistPage() {
                   }
                   variant="primary"
                 >
-                  {saving && (
-                    <div className="size-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  )}
+                  {saving && <Spinner size="sm" className="text-white" />}
                   {editing ? 'Save' : 'Add'}
                 </Button>
               </Modal.Footer>
@@ -1558,7 +1556,7 @@ export default function WatchlistPage() {
                   </div>
                   {sharesLoading ? (
                     <div className="flex justify-center py-6">
-                      <div className="size-5 rounded-full border-2 border-border dark:border-border border-t-primary animate-spin" />
+                      <Spinner size="sm" />
                     </div>
                   ) : shares.length === 0 ? (
                     <p className="text-sm text-muted-foreground">No organization grants yet.</p>

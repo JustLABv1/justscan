@@ -1,5 +1,9 @@
 'use client';
 
+import { StatusAlert } from '@/components/ui/form-alert';
+
+import { Spinner as PanelSpinner } from '@/components/panelui/spinner';
+
 import { getScanXrayRequestLogs } from '@/lib/api/scans';
 import type { ScanStepLog, XRayRequestLog } from '@/lib/api/types/scans';
 import { fullDate, timeAgo } from '@/lib/time';
@@ -577,10 +581,9 @@ function StepStatusIcon({ state, title }: { state: ProgressStepState; title: str
 
   if (state === 'active') {
     return (
-      <span
-        aria-label={`${title} running`}
-        className="flex size-5 items-center justify-center rounded-full border-2 border-primary/25 border-t-accent motion-safe:animate-spin"
-      />
+      <span className="flex size-5 items-center justify-center text-primary">
+        <PanelSpinner size="md" label={`${title} running`} />
+      </span>
     );
   }
 
@@ -1265,9 +1268,7 @@ export function ScanStepTimeline({
                       </Button>
                     </div>
                     {xrayLogsError && (
-                      <p className="mb-2 rounded-lg border border-destructive/20 bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
-                        {xrayLogsError}
-                      </p>
+                      <StatusAlert className="mb-2" status="danger" description={xrayLogsError} />
                     )}
                     <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
                       {xrayLogs.map((entry, index) => {

@@ -1560,13 +1560,18 @@ export default function StatusPagesPage() {
                             </p>
 
                             {invalidImagePatterns.length > 0 && (
-                              <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-xs text-destructive">
-                                {invalidImagePatterns.map((pattern) => (
-                                  <p key={pattern.pattern} className="font-mono break-all">
+                              <StatusAlert
+                                status="danger"
+                                title="Some patterns are not valid"
+                                description={invalidImagePatterns.map((pattern) => (
+                                  <span
+                                    key={pattern.pattern}
+                                    className="block font-mono text-xs break-all"
+                                  >
                                     {pattern.pattern}: {pattern.error}
-                                  </p>
+                                  </span>
                                 ))}
-                              </div>
+                              />
                             )}
 
                             <Card>

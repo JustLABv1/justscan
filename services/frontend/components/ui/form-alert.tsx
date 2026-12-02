@@ -27,7 +27,7 @@ export function StatusAlert({
         {title ? <Alert.Title>{title}</Alert.Title> : null}
         {description ? <Alert.Description>{description}</Alert.Description> : null}
       </Alert.Content>
-      {action}
+      {action ? <Alert.Actions>{action}</Alert.Actions> : null}
     </Alert>
   );
 }

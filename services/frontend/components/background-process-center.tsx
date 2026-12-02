@@ -19,10 +19,11 @@ import { useWorkScope } from '@/hooks/use-work-scope';
 import { Sheet } from '@/components/panelui/sheet';
 import { createPortal } from 'react-dom';
 import { Button, Spinner } from '@/components/ui';
-import { StatusDot, type StatusDotTone } from '@/components/ui/status-dot';
+import { type StatusDotTone } from '@/components/ui/status-dot';
 import { ArrowUpRight, Check, ChevronRight, Minus, X } from 'lucide-react';
-import { Activity01Icon, Alert02Icon, Refresh01Icon } from 'hugeicons-react';
+import { Activity01Icon, Refresh01Icon } from 'hugeicons-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { StatusAlert } from '@/components/ui/form-alert';
 
 const JOB_LIMIT = 50;
 const ACTIVE_POLL_MS = 2500;
@@ -397,8 +398,10 @@ function ActivityTrigger({
       {collapsed && activeCount > 0 ? (
         <span
           aria-hidden
-          className="pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary"
-        />
+          className="pointer-events-none absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold tabular-nums leading-none text-primary-foreground"
+        >
+          {activeCount > 9 ? '9+' : activeCount}
+        </span>
       ) : null}
     </div>
   );
@@ -632,19 +635,18 @@ export function BackgroundProcessCenter({
                 Loading processes…
               </div>
             ) : scopedError && scopedJobs.length === 0 ? (
-              <div className="m-5 space-y-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4">
-                <div className="flex items-start gap-3">
-                  <Alert02Icon aria-hidden className="mt-0.5 shrink-0 text-destructive" size={18} />
-                  <div>
-                    <p className="text-sm font-medium">Couldn’t load processes</p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">{scopedError}</p>
-                  </div>
-                </div>
-                <Button onPress={() => void loadJobs()} size="sm" variant="secondary">
-                  <Refresh01Icon aria-hidden size={14} />
-                  Try again
-                </Button>
-              </div>
+              <StatusAlert
+                className="m-5"
+                status="danger"
+                title="Couldn’t load processes"
+                description={scopedError}
+                action={
+                  <Button onPress={() => void loadJobs()} size="sm" variant="secondary">
+                    <Refresh01Icon aria-hidden size={14} />
+                    Try again
+                  </Button>
+                }
+              />
             ) : scopedJobs.length === 0 ? (
               <div className="px-5 py-16 text-center">
                 <Activity01Icon aria-hidden className="mx-auto text-muted-foreground" size={26} />
@@ -656,9 +658,12 @@ export function BackgroundProcessCenter({
             ) : (
               <div className="flex min-w-0 flex-col gap-5 px-2 pb-4 pt-1">
                 {scopedError ? (
-                  <p className="mx-3 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
-                    Updates paused: {scopedError}
-                  </p>
+                  <StatusAlert
+                    className="mx-3"
+                    status="warning"
+                    title="Updates paused"
+                    description={scopedError}
+                  />
                 ) : null}
                 {activeJobs.length > 0 ? (
                   <JobSection title="In progress" count={activeJobs.length}>

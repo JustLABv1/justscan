@@ -38,6 +38,7 @@ import {
   Select,
   SearchableSelect,
   TextArea,
+  Spinner,
 } from '@/components/ui';
 import {
   ArrowDown01Icon,
@@ -296,7 +297,7 @@ export default function NewScanPage() {
       description: 'Docker Hub or any open registry',
       disabled: !capabilities.enable_trivy,
       disabledReason: !capabilities.enable_trivy ? 'Unavailable here' : '',
-      icon: <Globe02Icon aria-hidden size={18} />,
+      icon: <Globe02Icon aria-hidden size={28} className="text-muted-foreground" />,
     },
     {
       source: 'private_registry' as const,
@@ -310,7 +311,7 @@ export default function NewScanPage() {
         : privateRegistries.length === 0
           ? 'Add a registry first'
           : '',
-      icon: <LockIcon aria-hidden size={18} />,
+      icon: <LockIcon aria-hidden size={28} className="text-muted-foreground" />,
     },
     {
       source: 'artifactory_xray' as const,
@@ -320,7 +321,7 @@ export default function NewScanPage() {
       description: 'Through Artifactory and Xray',
       disabled: xrayRegistries.length === 0,
       disabledReason: xrayRegistries.length === 0 ? 'Add an Xray registry first' : '',
-      icon: <DatabaseSyncIcon aria-hidden size={18} />,
+      icon: <DatabaseSyncIcon aria-hidden size={28} className="text-muted-foreground" />,
     },
     {
       source: 'local_archive' as const,
@@ -330,7 +331,7 @@ export default function NewScanPage() {
       description: 'A docker save or OCI tarball',
       disabled: !capabilities.enable_trivy,
       disabledReason: !capabilities.enable_trivy ? 'Unavailable here' : '',
-      icon: <CloudUploadIcon aria-hidden size={18} />,
+      icon: <CloudUploadIcon aria-hidden size={28} className="text-muted-foreground" />,
     },
   ];
   const availableScanSourceOptions = scanSourceOptions.filter((option) => !option.disabled);
@@ -743,7 +744,7 @@ export default function NewScanPage() {
                 value={scanSource ?? ''}
                 onValueChange={(value) => chooseScanSource(String(value) as ScanSourceKind)}
                 columns={4}
-                aspect="5 / 2"
+                aspect="4 / 1"
               >
                 {scanSourceOptions.map((option) => (
                   <ChoiceCards.Item
@@ -938,16 +939,12 @@ export default function NewScanPage() {
                           </Button>
                         </div>
                         {additionalImageEntries.length > 0 ? (
-                          <div
-                            className="rounded-xl p-3 border border-border bg-muted/30"
-                          >
+                          <div className="rounded-xl p-3 border border-border bg-muted/30">
                             <div className="flex items-center justify-between gap-3">
                               <p className="text-xs font-medium text-muted-foreground">
                                 Queued image targets
                               </p>
-                              <span
-                                className="rounded-full px-2 py-0.5 text-xs font-medium text-muted-foreground border border-border bg-muted/50"
-                              >
+                              <span className="rounded-full px-2 py-0.5 text-xs font-medium text-muted-foreground border border-border bg-muted/50">
                                 {additionalImageEntries.length}
                               </span>
                             </div>
@@ -1033,7 +1030,7 @@ export default function NewScanPage() {
               className="inline-flex shrink-0 items-center gap-2"
             >
               {creating ? (
-                <div className="size-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                <Spinner size="sm" className="text-white" />
               ) : (
                 <ArrowRight01Icon size={16} />
               )}

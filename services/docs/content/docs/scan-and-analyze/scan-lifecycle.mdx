@@ -5,6 +5,8 @@ description: Understand how an artifact becomes scan evidence and a policy-aware
 
 After deployment and first-time setup, every JustScan workflow follows the same decision path: identify an artifact, submit it to a configured scanner provider, collect evidence, evaluate organization policy, and expose the terminal outcome to people or automation.
 
+For Git repositories, discovery snapshots describe current scan targets separately from retained scan evidence. References that disappear from a successful discovery remain available under **No longer found**; existing scans are preserved. See [changes between discoveries](./gitops#changes-between-discoveries).
+
 <img
   src="/docs/pipeline-flow.svg"
   alt="CI build submits to JustScan, which analyzes with Trivy, Grype, or Xray, evaluates policy, and returns either continue or stop and review"

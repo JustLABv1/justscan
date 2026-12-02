@@ -176,3 +176,10 @@ export interface GitRepositoryLatestImageScan {
   failed_policy_names?: string[];
   created_at: string;
 }
+
+export interface GitRepositoryDiscoveryChanges {
+  previous_run: GitRepositoryRun | null;
+  added: string[];
+  removed: string[];
+  not_found: Array<GitRepositoryRunImage & { last_seen_at: string }>;
+}

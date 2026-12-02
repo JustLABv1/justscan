@@ -347,10 +347,17 @@ export function TokensTab() {
                     <Label className="mb-1.5 text-sm font-medium">Description</Label>
                     <Input placeholder="CI token" variant="secondary" />
                   </TextField>
-                  <TextField value={disabledReason} onChange={setDisabledReason}>
-                    <Label className="mb-1.5 text-sm font-medium">Reason for disabling</Label>
-                    <TextArea placeholder="Why this token was disabled" />
-                  </TextField>
+                  <div className="flex flex-col">
+                    <label htmlFor="token-disabled-reason" className="mb-1.5 text-sm font-medium">
+                      Reason for disabling
+                    </label>
+                    <TextArea
+                      id="token-disabled-reason"
+                      placeholder="Why this token was disabled"
+                      value={disabledReason}
+                      onChange={(event) => setDisabledReason(event.target.value)}
+                    />
+                  </div>
                 </form>
               </Modal.Body>
               <Modal.Footer>

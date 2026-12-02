@@ -1164,8 +1164,13 @@ function HelmRunHistory({
   if (runs.length === 0) {
     return (
       <EmptyState
-        icon={<Search01Icon size={24} />}
+        icon={<PackageIcon size={24} />}
         title="No Helm runs yet"
+        steps={[
+          'Point to a chart repository or OCI ref',
+          'JustScan extracts every image',
+          'Each image is scanned and tracked',
+        ]}
         description="Scan a chart to extract its container images and track the results here."
         action={{ label: 'Scan a chart', onClick: () => router.push('/helm/new') }}
       />

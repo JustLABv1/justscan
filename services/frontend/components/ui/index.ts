@@ -9,6 +9,7 @@ export { SearchableSelect, type SearchableSelectItem } from './searchable-select
 export * from './overlays';
 export * from './date-controls';
 export { ResourceList, type ResourceListItemProps } from './resource-list';
+export { ResourceGrid, ResourceGridSkeleton, type ResourceCardProps } from './resource-grid';
 export { DescriptionList, type DescriptionItem } from './description-list';
 export { SettingsSection, SettingRow, SettingUnit } from './settings-section';
 export { TablePager, pagerItems } from './table-pager';

@@ -53,16 +53,6 @@ function memberName(member: OrgMember) {
   return displayUser(member, 'Unknown member');
 }
 
-function memberInitials(member: OrgMember) {
-  const words = memberName(member)
-    .replace(/@.*/, '')
-    .split(/[\s._-]+/)
-    .filter(Boolean)
-    .slice(0, 2);
-  if (words.length === 0) return 'U';
-  return words.map((word) => word[0]?.toUpperCase() || '').join('');
-}
-
 export function OrgTeamTab({
   canEditRoles,
   canManageMembers,
@@ -208,11 +198,7 @@ export function OrgTeamTab({
                   return (
                     <ResourceList.Item
                       key={member.user_id}
-                      media={
-                        <Avatar color="accent" size="sm" variant="soft">
-                          <Avatar.Fallback>{memberInitials(member)}</Avatar.Fallback>
-                        </Avatar>
-                      }
+                      media={<Avatar size="sm" name={memberName(member)} />}
                       title={name}
                       description={
                         <>
@@ -269,13 +255,7 @@ export function OrgTeamTab({
                       <ResourceList.Item
                         key={invite.id}
                         tone="warning"
-                        media={
-                          <Avatar color="warning" size="sm" variant="soft">
-                            <Avatar.Fallback>
-                              {invite.email.charAt(0).toUpperCase()}
-                            </Avatar.Fallback>
-                          </Avatar>
-                        }
+                        media={<Avatar size="sm" name={invite.email} />}
                         title={invite.email}
                         description={
                           <span title={fullDate(invite.expires_at)}>

@@ -19,7 +19,9 @@ function isIdentifierSegment(value: string) {
   if (/^\d+$/.test(value)) return true;
   if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(value)) return true;
   if (/^[0-9a-f]{16,}$/i.test(value)) return true;
-  if (/^[A-Za-z0-9_-]{20,}$/.test(value)) return true;
+  // Long opaque tokens carry digits; readable route names such as
+  // "helm-registry-credentials" do not, so they keep their label.
+  if (/^(?=.*\d)[A-Za-z0-9_-]{20,}$/.test(value)) return true;
   return false;
 }
 
@@ -31,11 +33,7 @@ function formatWord(word: string) {
 }
 
 function formatSegment(value: string) {
-  return decodeSegment(value)
-    .split(/[-_]+/)
-    .filter(Boolean)
-    .map(formatWord)
-    .join(' ');
+  return decodeSegment(value).split(/[-_]+/).filter(Boolean).map(formatWord).join(' ');
 }
 
 export function titleFromPathname(pathname: string) {

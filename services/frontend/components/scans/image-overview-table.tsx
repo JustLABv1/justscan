@@ -281,16 +281,19 @@ function ScanTreeTable({
           Collapse all
         </Button>
       </div>
-      {toolbar}
-      <div
-        aria-hidden
-        className="hidden border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground lg:grid lg:grid-cols-[minmax(0,1fr)_13rem_13rem_7rem_2.5rem] lg:gap-4"
-      >
-        <span>Image</span>
-        <span>Status</span>
-        <span>Findings</span>
-        <span>Last scan</span>
-        <span />
+      {/* Filters and column labels stay in view while the list scrolls under them. */}
+      <div className="sticky top-0 z-10 bg-card">
+        {toolbar}
+        <div
+          aria-hidden
+          className="hidden border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground lg:grid lg:grid-cols-[minmax(0,1fr)_13rem_13rem_7rem_2.5rem] lg:gap-4"
+        >
+          <span>Image</span>
+          <span>Status</span>
+          <span>Findings</span>
+          <span>Last scan</span>
+          <span />
+        </div>
       </div>
       {loading ? (
         <ul className="divide-y divide-border" aria-busy>

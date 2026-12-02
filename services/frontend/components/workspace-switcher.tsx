@@ -3,7 +3,6 @@
 import { ChevronsUpDown } from 'lucide-react';
 import { Avatar } from '@/components/panelui/avatar';
 import { Menu } from '@/components/panelui/menu';
-import { useOverlayPortal } from '@/components/ui/overlay-portal';
 import { StatusDot } from '@/components/ui/status-dot';
 import { cn } from '@/lib/utils';
 
@@ -37,7 +36,6 @@ export function WorkspaceSwitcher({
   className?: string;
 }) {
   // Inside the mobile drawer (a modal) the menu must render within its focus scope.
-  const portal = useOverlayPortal();
   const inviteLabel =
     invites.length > 0
       ? `, ${invites.length} pending organization invite${invites.length === 1 ? '' : 's'}`
@@ -52,14 +50,14 @@ export function WorkspaceSwitcher({
         className={cn(
           'flex min-w-0 items-center rounded-[10px] text-left outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
           collapsed
-            ? 'relative size-10 justify-center hover:bg-foreground/[0.05]'
+            ? 'relative h-10 w-full justify-center hover:bg-foreground/[0.05]'
             : // A raised tile in the rail, so the switcher reads as a control
               // rather than as a row of the navigation below it.
               'w-full gap-2.5 bg-background/70 p-2 ring-1 ring-foreground/[0.06] ring-inset hover:bg-background dark:bg-foreground/[0.04] dark:ring-foreground/[0.08] dark:hover:bg-foreground/[0.07]',
           className
         )}
       >
-        <Avatar name={scopeLabel} shape="square" size={collapsed ? 'md' : 'sm'} />
+        <Avatar name={scopeLabel} shape="square" size="sm" />
         {collapsed ? (
           invites.length > 0 ? (
             <StatusDot tone="warning" className="absolute right-1 top-1" />
@@ -77,7 +75,7 @@ export function WorkspaceSwitcher({
           </>
         )}
       </Menu.Trigger>
-      <Menu.Content className="min-w-60" container={portal}>
+      <Menu.Content className="min-w-60">
         <Menu.RadioGroup value={scopeValue} onValueChange={(value) => onScopeChange(String(value))}>
           <Menu.RadioItem value="personal">
             <Avatar name="Personal workspace" shape="square" size="xs" />

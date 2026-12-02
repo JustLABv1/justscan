@@ -255,16 +255,16 @@ export function MCPAdminTab() {
         <StatStrip className="lg:grid-cols-4">
           <StatStripItem
             label="Tool calls"
-            value={metrics.total_calls.toLocaleString()}
+            value={metrics.total_calls}
             hint={`${(metrics.error_rate * 100).toFixed(1)}% failed or rejected`}
             tone={metrics.error_rate > 0 ? 'warning' : undefined}
           />
           <StatStripItem
             label="Actions"
-            value={metrics.action_calls.toLocaleString()}
+            value={metrics.action_calls}
             hint={`${pluralize(metrics.replayed_actions, 'repeated request')}`}
           />
-          <StatStripItem label="Active users" value={metrics.active_users.toLocaleString()} />
+          <StatStripItem label="Active users" value={metrics.active_users} />
           <StatStripItem
             label="Response time"
             value={`${metrics.p95_duration_ms.toFixed(0)} ms`}

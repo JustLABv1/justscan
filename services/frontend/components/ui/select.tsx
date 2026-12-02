@@ -4,7 +4,6 @@ import * as React from 'react';
 import { Select as PanelSelect } from '@/components/panelui/select';
 import { cn } from '@/lib/utils';
 import { AriaSelect, ListBox } from './collections';
-import { useOverlayPortal } from './overlay-portal';
 import { Label } from './primitives';
 
 type Key = string | number;
@@ -118,7 +117,6 @@ function PanelSelectAdapter({
   'aria-label': ariaLabel,
   children,
 }: SelectProps) {
-  const portal = useOverlayPortal();
   const autoId = React.useId();
   const triggerId = id ?? autoId;
 
@@ -204,8 +202,10 @@ function PanelSelectAdapter({
               ? replaceValueElement(triggerChildren, panelValue)
               : triggerChildren}
         </PanelSelect.Trigger>
+        {/* Portalled to the body on purpose: Base UI tracks nested popups itself,
+            and a dialog or sheet popup carries a transform that would offset a
+            fixed-position list rendered inside it. */}
         <PanelSelect.Content
-          container={portal}
           className={(popover as React.ReactElement<ParentProps> | undefined)?.props.className}
         >
           {itemElements.map((element) => (

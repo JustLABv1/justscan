@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { Badge as PanelBadge, type BadgeVariant } from '@/components/panelui/badge';
 
 export type StatusDotTone = 'danger' | 'warning' | 'success' | 'accent' | 'neutral' | 'muted';
 
@@ -53,6 +54,19 @@ export function StatusLabel({
 }
 
 /** Compact inline tag: optional dot + small muted text. Replaces soft chips in dense rows. */
+const STATUS_TAG_VARIANT: Record<StatusDotTone, BadgeVariant> = {
+  danger: 'destructive',
+  warning: 'warning',
+  success: 'success',
+  accent: 'info',
+  neutral: 'secondary',
+  muted: 'secondary',
+};
+
+/**
+ * A state in a row of text, drawn by PanelUI's Badge: tinted in its tone with
+ * a dot when it has one, a quiet secondary label when it does not.
+ */
 export function StatusTag({
   tone,
   children,
@@ -63,15 +77,14 @@ export function StatusTag({
   className?: string;
 }) {
   return (
-    <span
-      className={cn(
-        'inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground',
-        className
-      )}
+    <PanelBadge
+      size="sm"
+      variant={tone ? STATUS_TAG_VARIANT[tone] : 'secondary'}
+      dot={Boolean(tone) && tone !== 'muted' && tone !== 'neutral'}
+      className={cn('shrink-0', className)}
     >
-      {tone ? <StatusDot tone={tone} className="size-1.5" /> : null}
       {children}
-    </span>
+    </PanelBadge>
   );
 }
 

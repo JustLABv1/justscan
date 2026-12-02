@@ -1,5 +1,11 @@
 'use client';
 
+import { RepositoryOverview } from '@/components/git-repositories/repository-overview';
+import { RepositoryActivity } from '@/components/git-repositories/repository-activity';
+import { DiscoveryHistory } from '@/components/git-repositories/discovery-history';
+import { ImageReference } from '@/components/git-repositories/image-reference';
+import { StatusAlert } from '@/components/ui/form-alert';
+import { Skeleton } from '@/components/ui/skeleton';
 import { DiscoveryReviewTable } from '@/components/git-repositories/discovery-review-table';
 
 import {
@@ -16,18 +22,14 @@ import {
   DetailSheet,
   SearchField,
   Select,
-  Spinner,
   TextArea,
   Tabs,
-  ResourceList,
   useOverlayState,
 } from '@/components/ui';
 import {
   Cancel01Icon,
-  Clock01Icon,
   Delete01Icon,
   Download01Icon,
-  Folder01Icon,
   GitBranchIcon,
   MoreVerticalIcon,
   PackageIcon,
@@ -44,9 +46,8 @@ import { useToast } from '@/components/toast';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FormField } from '@/components/ui/form-field';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
-import { StatStrip, StatStripItem } from '@/components/ui/stat-strip';
 import { FilterChips } from '@/components/ui/filter-chips';
-import { StatusDot, StatusLabel, StatusTag, type StatusDotTone } from '@/components/ui/status-dot';
+import { StatusDot, StatusTag, type StatusDotTone } from '@/components/ui/status-dot';
 import { PageContainer, PageTitle } from '@/components/ui/page-header';
 import {
   cancelGitRepositoryRun,
@@ -61,6 +62,7 @@ import {
   exportGitRepositoryDiscoveryRules,
   getGitRepository,
   getGitRepositoryRun,
+  getGitRepositoryDiscoveryChanges,
   listGitRepositories,
   listGitRepositoryCandidates,
   listGitRepositoryHelmSources,
@@ -77,6 +79,7 @@ import {
   updateGitRepositoryHelmSource,
   type GitRepository,
   type GitRepositoryDiscoveryMode,
+  type GitRepositoryDiscoveryChanges,
   type GitRepositoryHelmSource,
   type GitRepositoryHelmSourceInput,
   type GitRepositoryImageExclusion,
@@ -90,13 +93,11 @@ import {
   type Registry,
 } from '@/lib/api';
 import { deferEffect } from '@/lib/defer-effect';
-import { labelFor, pluralize, summarizeError } from '@/lib/labels';
+import { labelFor } from '@/lib/labels';
 import { fullDate, timeAgo } from '@/lib/time';
 import {
   GIT_RUN_STATUS_LABELS,
-  GIT_RUN_TRIGGER_LABELS,
   displayImageRef,
-  gitRunTone,
   repositoryDisplayName,
 } from '@/components/git-repositories/repository-name';
 
@@ -113,7 +114,16 @@ type ImageHealth = {
   rank: number;
 };
 
-type ImageFilter = 'all' | 'failing' | 'blocked' | 'healthy' | 'unscanned' | 'excluded';
+type ImageFilter =
+  | 'all'
+  | 'failing'
+  | 'blocked'
+  | 'healthy'
+  | 'unscanned'
+  | 'excluded'
+  | 'running'
+  | 'added'
+  | 'missing';
 
 /** What the latest scan of an image says about it, in the order that matters. */
 function imageHealth(
@@ -178,6 +188,18 @@ function imageHealth(
       reason: 'Scan in progress',
       tone: 'accent',
       rank: 3,
+    };
+  }
+  if (scan.status !== 'completed') {
+    return {
+      kind: 'unscanned',
+      label: scan.status === 'cancelled' ? 'Cancelled' : 'Not completed',
+      reason:
+        scan.status === 'cancelled'
+          ? 'The last scan was cancelled'
+          : 'No completed scan result available',
+      tone: 'muted',
+      rank: 4,
     };
   }
   return {
@@ -383,6 +405,14 @@ export default function GitRepositoryDetailPage() {
   const [repository, setRepository] = useState<GitRepository | null>(null);
   const [runs, setRuns] = useState<GitRepositoryRun[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [comparison, setComparison] = useState<{
+    runID: string;
+    data: GitRepositoryDiscoveryChanges | null;
+    error: string;
+  } | null>(null);
+  const discoveryChanges =
+    comparison?.runID === preview?.run.id ? (comparison?.data ?? null) : null;
+  const comparisonError = comparison?.runID === preview?.run.id ? (comparison?.error ?? '') : '';
   const [candidates, setCandidates] = useState<GitRepositoryRunCandidate[]>([]);
   const [reviewing, setReviewing] = useState<GitRepositoryRunCandidate | null>(null);
   const [resolution, setResolution] = useState<'helm' | 'kustomize' | 'manifests' | 'ignore'>(
@@ -470,7 +500,10 @@ export default function GitRepositoryDetailPage() {
       setLatestImageScans(nextLatestImageScans);
       setHelmSources(nextHelmSources);
       setAvailableHelmCredentials(nextCredentials);
-      const latestDryRun = nextRuns.find((run) => run.trigger === 'dry_run');
+      const latestDryRun = nextRuns.find(
+        (run) =>
+          run.trigger === 'dry_run' && run.status === 'completed' && run.ref === nextRepository.ref
+      );
       if (latestDryRun) {
         const [nextPreview, nextCandidates] = await Promise.all([
           getGitRepositoryRun(id, latestDryRun.id),
@@ -478,6 +511,9 @@ export default function GitRepositoryDetailPage() {
         ]);
         setPreview(nextPreview);
         setCandidates(nextCandidates);
+      } else {
+        setPreview(null);
+        setCandidates([]);
       }
     } catch (caught) {
       error(caught instanceof Error ? caught.message : 'Could not load Git repository.');
@@ -487,6 +523,29 @@ export default function GitRepositoryDetailPage() {
   }, [error, id]);
 
   useEffect(() => deferEffect(() => void load()), [load]);
+
+  const previewRunID = preview?.run.id;
+  useEffect(() => {
+    if (!previewRunID) return;
+    let current = true;
+    void getGitRepositoryDiscoveryChanges(id, previewRunID)
+      .then((changes) => {
+        if (current) {
+          setComparison({ runID: previewRunID, data: changes, error: '' });
+        }
+      })
+      .catch(() => {
+        if (current)
+          setComparison({
+            runID: previewRunID,
+            data: null,
+            error: 'Discovery changes could not be loaded. The current images are still available.',
+          });
+      });
+    return () => {
+      current = false;
+    };
+  }, [id, previewRunID]);
 
   const activeRun = runs.find((run) => ['queued', 'discovering', 'scanning'].includes(run.status));
   const hasActiveRun = Boolean(activeRun);
@@ -507,9 +566,12 @@ export default function GitRepositoryDetailPage() {
   }, [hasActiveRun, id]);
 
   async function discover() {
+    if (hasActiveRun || discovering || startingScan) return;
     setDiscovering(true);
     try {
       const result = await discoverGitRepository(id);
+      setSelectedImageRefs(new Set());
+      setImageFilter('all');
       setPreview({
         run: result.run,
         images: (result.images ?? []).map((image) => ({
@@ -760,7 +822,13 @@ export default function GitRepositoryDetailPage() {
   }
 
   async function startScan(selectedImages?: string[]) {
-    if (selectedImages && selectedImages.length === 0) return;
+    if (
+      hasActiveRun ||
+      startingScan ||
+      discovering ||
+      (selectedImages && selectedImages.length === 0)
+    )
+      return;
     setStartingScan(true);
     try {
       const run = await runGitRepository(id, { policy: 'all', selected_images: selectedImages });
@@ -1059,17 +1127,7 @@ export default function GitRepositoryDetailPage() {
     }
     return counts;
   }, [healthByRef]);
-  const attentionImages = useMemo(
-    () =>
-      previewImages
-        .filter((image) => (healthByRef.get(image.full_ref)?.rank ?? 9) <= 2)
-        .sort(
-          (left, right) =>
-            (healthByRef.get(left.full_ref)?.rank ?? 9) -
-            (healthByRef.get(right.full_ref)?.rank ?? 9)
-        ),
-    [healthByRef, previewImages]
-  );
+  const addedRefs = useMemo(() => new Set(discoveryChanges?.added ?? []), [discoveryChanges]);
   const normalizedImageSearch = imageSearch.trim().toLowerCase();
   const filteredPreviewImages = previewImages
     .filter((image) => {
@@ -1078,6 +1136,12 @@ export default function GitRepositoryDetailPage() {
       }
       const kind = healthByRef.get(image.full_ref)?.kind;
       switch (imageFilter) {
+        case 'added':
+          return addedRefs.has(image.full_ref);
+        case 'missing':
+          return false;
+        case 'running':
+          return kind === 'running';
         case 'failing':
           return kind === 'failed';
         case 'blocked':
@@ -1103,6 +1167,16 @@ export default function GitRepositoryDetailPage() {
   const selectedFilteredImageCount = filteredSelectableImages.filter((image) =>
     selectedImageRefs.has(image.full_ref)
   ).length;
+  const currentSelectedRefs = selectableImages
+    .filter((image) => selectedImageRefs.has(image.full_ref))
+    .map((image) => image.full_ref);
+  const latestScanRun = runs.find((run) => run.trigger !== 'dry_run');
+  const latestDiscoveryAttempt = runs.find(
+    (run) => run.trigger === 'dry_run' && run.ref === repository?.ref
+  );
+  const completedImages = selectableImages.filter(
+    (image) => latestScanByRef.get(image.full_ref)?.status === 'completed'
+  ).length;
   const pendingCandidates = candidates.filter((candidate) => candidate.status === 'unresolved');
   const handledCandidates = candidates
     .filter((candidate) => candidate.status !== 'unresolved')
@@ -1115,11 +1189,23 @@ export default function GitRepositoryDetailPage() {
   if (loading) {
     return (
       <PageContainer>
-        <Card>
-          <Card.Content className="flex items-center gap-2 py-12 text-sm text-muted-foreground">
-            <Spinner size="sm" /> Loading repository…
-          </Card.Content>
-        </Card>
+        <div role="status" aria-label="Loading repository" aria-busy="true" className="space-y-4">
+          <span className="sr-only">Loading repository…</span>
+          <Card className="space-y-4 p-5">
+            <Skeleton className="h-7 w-2/3 max-w-md rounded-md" />
+            <Skeleton className="h-4 w-1/2 rounded-md" />
+            <Skeleton className="h-20 w-full rounded-lg" />
+          </Card>
+          <Skeleton className="h-8 w-2/3 max-w-lg rounded-md" />
+          <Card className="gap-0 p-4">
+            {Array.from({ length: 5 }, (_, index) => (
+              <div key={index} className="space-y-2 border-b border-border py-4 last:border-0">
+                <Skeleton className="h-4 w-2/3 rounded-md" />
+                <Skeleton className="h-3 w-1/3 rounded-md" />
+              </div>
+            ))}
+          </Card>
+        </div>
       </PageContainer>
     );
   }
@@ -1156,9 +1242,34 @@ export default function GitRepositoryDetailPage() {
                 <Cancel01Icon size={16} /> Cancel active scan
               </Button>
             ) : (
-              <Button isPending={discovering} onPress={() => void discover()}>
-                <Search01Icon size={16} /> Dry run discovery
-              </Button>
+              <>
+                <Button
+                  isDisabled={discovering || startingScan}
+                  isPending={discovering}
+                  variant={preview ? 'secondary' : 'primary'}
+                  onPress={() => void discover()}
+                >
+                  <Search01Icon size={16} /> {preview ? 'Refresh discovery' : 'Discover images'}
+                </Button>
+                {preview ? (
+                  <Button
+                    isPending={startingScan}
+                    isDisabled={discovering || selectableImages.length === 0}
+                    onPress={() =>
+                      void startScan(
+                        currentSelectedRefs.length
+                          ? currentSelectedRefs
+                          : selectableImages.map((image) => image.full_ref)
+                      )
+                    }
+                  >
+                    <PackageIcon size={16} />{' '}
+                    {currentSelectedRefs.length
+                      ? `Scan ${currentSelectedRefs.length} selected`
+                      : `Scan ${selectableImages.length} images`}
+                  </Button>
+                ) : null}
+              </>
             )}
             <Dropdown>
               <Dropdown.Trigger
@@ -1170,14 +1281,14 @@ export default function GitRepositoryDetailPage() {
               <Dropdown.Popover className="min-w-[220px]" placement="bottom end">
                 <Dropdown.Menu
                   onAction={(key) => {
-                    if (key === 'scan-all' && !hasActiveRun) void startScan();
-                    if (key === 'discover' && !hasActiveRun) void discover();
+                    if (key === 'scan-all' && !hasActiveRun && !discovering) void startScan();
+                    if (key === 'discover' && !hasActiveRun && !startingScan) void discover();
                     if (key === 'export') void exportRules();
                   }}
                 >
                   <Dropdown.Item
                     id="scan-all"
-                    isDisabled={hasActiveRun || startingScan}
+                    isDisabled={hasActiveRun || startingScan || discovering}
                     textValue="Start full scan"
                   >
                     <div className="flex items-center gap-2">
@@ -1187,7 +1298,7 @@ export default function GitRepositoryDetailPage() {
                   </Dropdown.Item>
                   <Dropdown.Item
                     id="discover"
-                    isDisabled={hasActiveRun || discovering}
+                    isDisabled={hasActiveRun || discovering || startingScan}
                     textValue="Dry run discovery"
                   >
                     <div className="flex items-center gap-2">
@@ -1208,143 +1319,60 @@ export default function GitRepositoryDetailPage() {
         }
       />
 
-      <StatStrip className="lg:grid-cols-4">
-        <StatStripItem
-          label="Failing"
-          tone={healthCounts.failing > 0 ? 'danger' : undefined}
-          value={String(healthCounts.failing)}
-          hint="latest scan failed"
-          onPress={() => {
-            setImageFilter('failing');
-            setDetailView('images');
-          }}
+      <RepositoryOverview
+        repository={repository}
+        discovery={preview?.run}
+        latestScan={latestScanRun}
+        total={selectableImages.length}
+        scanned={completedImages}
+        targets={files.length}
+        pending={pendingCandidates.length}
+        failing={healthCounts.failing}
+        blocked={healthCounts.blocked}
+        changes={discoveryChanges}
+        onReview={() => setDetailView('review')}
+        onFilter={(filter) => {
+          setImageFilter(filter);
+          setDetailView('images');
+        }}
+        onMissing={() => {
+          setImageFilter('missing');
+          setDetailView('images');
+        }}
+      />
+      {activeRun ? (
+        <StatusAlert
+          status="accent"
+          title={labelFor(GIT_RUN_STATUS_LABELS, activeRun.status)}
+          description="The repository run is active. Image statuses update automatically."
         />
-        <StatStripItem
-          label="Policy blocked"
-          tone={healthCounts.blocked > 0 ? 'danger' : undefined}
-          value={String(healthCounts.blocked)}
-          hint="policy or Xray blocked"
-          onPress={() => {
-            setImageFilter('blocked');
-            setDetailView('images');
-          }}
-        />
-        <StatStripItem
-          label="Healthy"
-          tone={healthCounts.healthy > 0 ? 'success' : undefined}
-          value={String(healthCounts.healthy)}
-          hint={`of ${previewImages.length} discovered images`}
-          onPress={() => {
-            setImageFilter('healthy');
-            setDetailView('images');
-          }}
-        />
-        <StatStripItem
-          label="Not scanned"
-          tone={healthCounts.unscanned > 0 ? 'warning' : undefined}
-          value={String(healthCounts.unscanned)}
-          hint="no scan yet"
-          onPress={() => {
-            setImageFilter('unscanned');
-            setDetailView('images');
-          }}
-        />
-      </StatStrip>
-
-      {preview && attentionImages.length > 0 ? (
-        <section
-          aria-label="Images that need attention"
-          className="overflow-hidden rounded-xl border border-destructive/30 bg-destructive/5"
-        >
-          <div className="flex items-center justify-between gap-3 px-4 py-3">
-            <h2 className="flex items-center gap-2 text-sm font-medium">
-              <StatusDot tone="danger" />
-              {attentionImages.length === 1
-                ? '1 image needs attention'
-                : `${attentionImages.length} images need attention`}
-            </h2>
-            {attentionImages.length > 5 ? (
-              <button
-                type="button"
-                className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                onClick={() => {
-                  setImageFilter('all');
-                  setDetailView('images');
-                }}
-              >
-                Show all
-              </button>
-            ) : null}
-          </div>
-          <ul className="divide-y divide-destructive/15 border-t border-destructive/15">
-            {attentionImages.slice(0, 5).map((image) => {
-              const health = healthByRef.get(image.full_ref);
-              const scan = latestScanByRef.get(image.full_ref);
-              const ref = displayImageRef(image.full_ref);
-              return (
-                <li key={image.id} className="flex min-w-0 items-center gap-3 px-4 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className="truncate text-sm font-medium text-foreground"
-                      title={image.full_ref}
-                    >
-                      {ref.name}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      <span className="font-medium text-destructive">{health?.label}</span>
-                      {health?.reason ? ` · ${health.reason}` : ''}
-                      {ref.host ? ` · ${ref.host}` : ''}
-                    </p>
-                  </div>
-                  {scan ? (
-                    <Link
-                      href={`/scans/details/${scan.scan_id}`}
-                      className="shrink-0 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                    >
-                      Open scan
-                    </Link>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : preview && healthCounts.healthy > 0 ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <StatusDot tone="success" />
-          Nothing failing or blocked across {healthCounts.healthy} scanned{' '}
-          {healthCounts.healthy === 1 ? 'image' : 'images'}.
-        </p>
       ) : null}
-
-      <p className="text-xs text-muted-foreground">
-        {previewImages.length} images · {files.length} deployment targets
-        {preview?.run.commit_sha ? ` · commit ${preview.run.commit_sha.slice(0, 8)}` : ''}
-        {preview?.run.completed_at ? ` · discovered ${timeAgo(preview.run.completed_at)}` : ''}
-        {pendingCandidates.length > 0 ? (
-          <>
-            {' · '}
-            <button
-              type="button"
-              className="underline underline-offset-2 hover:text-foreground"
-              onClick={() => setDetailView('review')}
-            >
-              {pendingCandidates.length} markers need review
-            </button>
-          </>
-        ) : null}
-      </p>
+      {comparisonError ? <StatusAlert status="warning" description={comparisonError} /> : null}
+      {latestDiscoveryAttempt?.status === 'failed' ? (
+        <StatusAlert
+          status="warning"
+          title="The latest discovery failed"
+          description={
+            preview
+              ? 'Showing the last successful snapshot. A failed discovery does not mark images as missing.'
+              : 'No successful snapshot is available for this Git ref yet. Check Activity for the discovery error.'
+          }
+          action={
+            <Button size="sm" variant="secondary" onPress={() => setDetailView('activity')}>
+              View activity
+            </Button>
+          }
+        />
+      ) : null}
 
       <Tabs
         selectedKey={detailView}
         onSelectionChange={(key) => setDetailView(String(key))}
+        variant="underline"
         className="gap-4"
       >
-        <Tabs.ListContainer className="overflow-x-auto border-b border-border">
-          <Tabs.List
-            aria-label="Repository views"
-            className="h-10 min-w-max gap-4 rounded-none bg-transparent p-0"
-          >
+        <Tabs.ListContainer>
+          <Tabs.List aria-label="Repository views">
             {[
               { id: 'images', label: 'Images' },
               { id: 'review', label: 'Discovery review' },
@@ -1352,76 +1380,116 @@ export default function GitRepositoryDetailPage() {
               { id: 'configuration', label: 'Configuration' },
               { id: 'activity', label: 'Activity' },
             ].map((tab) => (
-              <Tabs.Tab
-                key={tab.id}
-                id={tab.id}
-                className="h-10 flex-none rounded-none border-0 border-b-2 border-transparent px-0 data-[selected]:border-foreground data-[selected]:bg-transparent data-[selected]:shadow-none dark:data-[selected]:bg-transparent"
-              >
+              <Tabs.Tab key={tab.id} id={tab.id}>
                 {tab.label}
                 {tab.id === 'review' && pendingCandidates.length > 0 ? (
-                  <span className="ml-1 rounded bg-warning/10 px-1.5 text-xs tabular-nums text-warning-foreground">
-                    {pendingCandidates.length}
-                  </span>
+                  <Tabs.Badge>{pendingCandidates.length}</Tabs.Badge>
                 ) : null}
               </Tabs.Tab>
             ))}
           </Tabs.List>
         </Tabs.ListContainer>
         <Tabs.Panel id="configuration" className="space-y-4 outline-none">
-          <Card className="gap-3">
-            <Card.Header>
-              <Card.Title>Repository configuration</Card.Title>
-              <Card.Description>Connection, discovery, and scheduling context</Card.Description>
-            </Card.Header>
-            <Card.Content>
-              <dl className="grid gap-4 sm:grid-cols-2">
-                <div className="min-w-0 sm:col-span-2">
-                  <dt className="text-xs text-muted-foreground">Clone URL</dt>
-                  <dd className="mt-1 break-all font-mono text-sm">{repository.clone_url}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Git ref</dt>
-                  <dd className="mt-1 break-all font-mono text-sm">{repository.ref}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Discovery mode</dt>
-                  <dd className="mt-1 text-sm">{discoveryModeLabel(repository.discovery_mode)}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Schedule</dt>
-                  <dd className="mt-1 text-sm">
-                    {repository.enabled
-                      ? `${repository.schedule} · ${repository.timezone}`
-                      : 'Manual scanning'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Rescan policy</dt>
-                  <dd className="mt-1 text-sm">
-                    {repository.rescan_policy === 'all' ? 'All images' : 'Changed images only'}
-                  </dd>
-                </div>
-              </dl>
-            </Card.Content>
-          </Card>
-
-          {repository.discovery_excludes?.length ? (
-            <Card>
+          <div>
+            <h2 className="text-base font-semibold">Repository configuration</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Connection, discovery inputs, and registry routing for this repository.
+            </p>
+          </div>
+          <div className="grid items-start gap-4 xl:grid-cols-2">
+            <Card className="gap-3">
               <Card.Header>
-                <Card.Title>Ignored discovery paths</Card.Title>
+                <Card.Title>Git connection</Card.Title>
                 <Card.Description>
-                  These repository-relative globs are skipped before automatic discovery scans.
+                  The source repository and workspace for scan results.
                 </Card.Description>
               </Card.Header>
-              <Card.Content className="flex flex-wrap gap-2">
-                {repository.discovery_excludes.map((path) => (
-                  <Chip key={path} size="sm" variant="soft">
-                    <code>{path}</code>
-                  </Chip>
-                ))}
+              <Card.Content>
+                <dl className="space-y-4 text-sm">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Clone URL</dt>
+                    <dd className="mt-1 break-all font-mono">{repository.clone_url}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Git ref</dt>
+                    <dd className="mt-1 break-all font-mono">{repository.ref}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Workspace</dt>
+                    <dd className="mt-1">
+                      {repository.owner_type === 'org'
+                        ? 'Organization workspace'
+                        : 'Personal workspace'}
+                    </dd>
+                  </div>
+                </dl>
               </Card.Content>
             </Card>
-          ) : null}
+            <Card className="gap-3">
+              <Card.Header>
+                <Card.Title>Discovery &amp; scheduling</Card.Title>
+                <Card.Description>
+                  How references are discovered and when scans run.
+                </Card.Description>
+              </Card.Header>
+              <Card.Content>
+                <dl className="grid gap-4 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Discovery mode</dt>
+                    <dd className="mt-1">{discoveryModeLabel(repository.discovery_mode)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Rescan policy</dt>
+                    <dd className="mt-1">
+                      {repository.rescan_policy === 'all' ? 'All images' : 'Changed images only'}
+                    </dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs text-muted-foreground">Schedule</dt>
+                    <dd className="mt-1">
+                      {repository.enabled
+                        ? `${repository.schedule} · ${repository.timezone}`
+                        : 'Manual scanning'}
+                    </dd>
+                  </div>
+                  {repository.discovery_mode === 'registry' ? (
+                    <div className="sm:col-span-2">
+                      <dt className="text-xs text-muted-foreground">Registry discovery source</dt>
+                      <dd className="mt-1 break-all">
+                        {registryDiscoverySource(repository, registries)}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {repository.entrypoints?.length ? (
+                    <div className="sm:col-span-2">
+                      <dt className="text-xs text-muted-foreground">Entrypoints</dt>
+                      <dd className="mt-1 space-y-1">
+                        {repository.entrypoints.map((path) => (
+                          <code key={path} className="block break-all text-xs">
+                            {path}
+                          </code>
+                        ))}
+                      </dd>
+                    </div>
+                  ) : null}
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs text-muted-foreground">Ignored discovery paths</dt>
+                    <dd className="mt-1 flex flex-wrap gap-2">
+                      {repository.discovery_excludes?.length ? (
+                        repository.discovery_excludes.map((path) => (
+                          <Chip key={path} size="sm" variant="soft">
+                            <code>{path}</code>
+                          </Chip>
+                        ))
+                      ) : (
+                        <span className="text-muted-foreground">No additional path exclusions</span>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+              </Card.Content>
+            </Card>
+          </div>
 
           <Card className="gap-3">
             <Card.Header>
@@ -1648,7 +1716,28 @@ export default function GitRepositoryDetailPage() {
             />
           ) : (
             <Card className="overflow-hidden gap-0 py-0">
-              <div className="space-y-3 border-b border-border p-3">
+              <div className="space-y-3 border-b border-border p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-medium">Image inventory</h2>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      References from the latest successful discovery of this Git ref.
+                    </p>
+                  </div>
+                  <SearchField
+                    aria-label="Search discovered images"
+                    className="min-w-0 flex-1 basis-64 sm:max-w-md"
+                    value={imageSearch}
+                    onChange={setImageSearch}
+                    variant="secondary"
+                  >
+                    <SearchField.Group>
+                      <SearchField.SearchIcon />
+                      <SearchField.Input placeholder="Search image name, tag, or digest" />
+                      <SearchField.ClearButton />
+                    </SearchField.Group>
+                  </SearchField>
+                </div>
                 <FilterChips
                   label="Filter images by health"
                   onSelect={(id) => setImageFilter(id as ImageFilter)}
@@ -1674,265 +1763,334 @@ export default function GitRepositoryDetailPage() {
                     },
                     { id: 'unscanned', label: 'Not scanned', count: healthCounts.unscanned },
                     { id: 'excluded', label: 'Excluded', count: healthCounts.excluded },
-                  ].map((item) => ({
-                    ...item,
-                    tone: item.tone as StatusDotTone | undefined,
-                    active: imageFilter === item.id,
-                  }))}
+                    { id: 'running', label: 'Scanning', count: healthCounts.running },
+                    { id: 'added', label: 'Added', count: discoveryChanges?.added.length ?? 0 },
+                    {
+                      id: 'missing',
+                      label: 'No longer found',
+                      count: discoveryChanges?.not_found.length ?? 0,
+                    },
+                  ]
+                    .filter(
+                      (item) => item.id === 'all' || item.id === imageFilter || item.count > 0
+                    )
+                    .map((item) => ({
+                      ...item,
+                      tone: item.tone as StatusDotTone | undefined,
+                      active: imageFilter === item.id,
+                    }))}
                 >
-                  {filteredPreviewImages.length} of {previewImages.length}
+                  {imageFilter === 'missing'
+                    ? (discoveryChanges?.not_found.length ?? 0)
+                    : filteredPreviewImages.length}{' '}
+                  references
                 </FilterChips>
               </div>
               <Card.Content className="p-0">
-                <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-                  <SearchField
-                    aria-label="Search discovered images"
-                    className="min-w-0 flex-1 basis-64 sm:max-w-md"
-                    value={imageSearch}
-                    onChange={setImageSearch}
-                    variant="secondary"
-                  >
-                    <SearchField.Group>
-                      <SearchField.SearchIcon />
-                      <SearchField.Input placeholder="Search image name, tag, or digest" />
-                      <SearchField.ClearButton />
-                    </SearchField.Group>
-                  </SearchField>
-                  <Checkbox
-                    aria-label="Select all visible scan-enabled images"
-                    className="sm:ml-auto"
-                    isDisabled={filteredSelectableImages.length === 0}
-                    isIndeterminate={
-                      selectedFilteredImageCount > 0 &&
-                      selectedFilteredImageCount < filteredSelectableImages.length
-                    }
-                    isSelected={
-                      filteredSelectableImages.length > 0 &&
-                      selectedFilteredImageCount === filteredSelectableImages.length
-                    }
-                    onChange={toggleAllImages}
-                    variant="secondary"
-                  >
-                    <Checkbox.Content>
-                      <Checkbox.Control>
-                        <Checkbox.Indicator />
-                      </Checkbox.Control>
-                      <span className="text-sm">Select visible</span>
-                      <span className="text-xs tabular-nums text-muted-foreground">
-                        ({filteredSelectableImages.length})
-                      </span>
-                    </Checkbox.Content>
-                  </Checkbox>
-                  {selectedImageRefs.size > 0 ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        aria-label="Clear image selection"
-                        size="sm"
-                        variant="tertiary"
-                        onPress={() => setSelectedImageRefs(new Set())}
+                {imageFilter !== 'missing' ? (
+                  <div className="flex flex-wrap items-center gap-3 border-b border-border bg-muted/20 px-4 py-2.5">
+                    <Checkbox
+                      aria-label="Select all visible scan-enabled images"
+                      className="sm:ml-auto"
+                      isDisabled={filteredSelectableImages.length === 0}
+                      isIndeterminate={
+                        selectedFilteredImageCount > 0 &&
+                        selectedFilteredImageCount < filteredSelectableImages.length
+                      }
+                      isSelected={
+                        filteredSelectableImages.length > 0 &&
+                        selectedFilteredImageCount === filteredSelectableImages.length
+                      }
+                      onChange={toggleAllImages}
+                      variant="secondary"
+                    >
+                      <Checkbox.Content>
+                        <Checkbox.Control>
+                          <Checkbox.Indicator />
+                        </Checkbox.Control>
+                        <span className="text-sm">Select visible</span>
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          ({filteredSelectableImages.length})
+                        </span>
+                      </Checkbox.Content>
+                    </Checkbox>
+                    {currentSelectedRefs.length > 0 ? (
+                      <div
+                        className="flex flex-wrap items-center gap-2"
+                        role="group"
+                        aria-label="Selected image actions"
                       >
-                        Clear
-                      </Button>
-                      <Button
-                        isDisabled={selectedImageRefs.size === 0}
-                        isPending={startingScan}
-                        size="sm"
-                        variant="primary"
-                        onPress={() => void startScan([...selectedImageRefs])}
-                      >
-                        Scan selected
-                        {selectedImageRefs.size > 0 ? ` (${selectedImageRefs.size})` : ''}
-                      </Button>
-                      <Button
-                        isDisabled={selectedImageRefs.size === 0}
-                        isPending={updatingImageExclusions}
-                        size="sm"
-                        variant="tertiary"
-                        onPress={() => void excludeImages([...selectedImageRefs])}
-                      >
-                        Exclude selected
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-                <div className="border-t border-border">
-                  {filteredPreviewImages.map((image) => {
-                    const locations = locationsFor(image);
-                    const exclusion = exclusionByRef.get(image.full_ref);
-                    const registryOverride = imageRegistryOverrideByRef.get(image.full_ref);
-                    const registryOverrideRule = imageRegistryOverrideRules.find((rule) =>
-                      imageRegistryRuleMatches(rule.pattern, image.full_ref)
-                    );
-                    const selectedRegistryID =
-                      registryOverride?.registry_id ?? registryOverrideRule?.registry_id;
-                    const inferredRegistry = image.registry_id
-                      ? registryByID.get(image.registry_id)
-                      : undefined;
-                    const imageHost = imageRegistryHost(image.full_ref);
-                    const latestScan = latestScanByRef.get(image.full_ref);
-                    const health = healthByRef.get(image.full_ref);
-                    const isOpen = expandedImageRefs.has(image.full_ref);
-                    const needsAttention = (health?.rank ?? 9) <= 2;
-                    const registryHint = registryOverride
-                      ? 'Pinned for this image.'
-                      : registryOverrideRule
-                        ? 'Set by a registry pattern.'
-                        : image.registry_id
-                          ? inferredRegistry
-                            ? 'Matched automatically from the image host.'
-                            : 'The matched registry is not available in this workspace.'
-                          : imageHost
-                            ? `No registry configured for ${imageHost}; the reference is used as written.`
-                            : 'Automatic matching (Docker Hub).';
-                    const ref = displayImageRef(image.full_ref);
-                    const subtitle = [
-                      needsAttention && health?.reason ? health.reason : null,
-                      ref.host || null,
-                      `${locations.length} deployment ${locations.length === 1 ? 'location' : 'locations'}`,
-                      latestScan ? `scanned ${timeAgo(latestScan.created_at)}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ');
-                    const menuItems = [
-                      ...(latestScan
-                        ? [
-                            {
-                              id: 'open-scan',
-                              label: 'Open latest scan',
-                              icon: <ArrowUpRight size={15} />,
-                              onAction: () => router.push(`/scans/details/${latestScan.scan_id}`),
-                            },
-                          ]
-                        : []),
-                      exclusion
-                        ? {
-                            id: 'reenable',
-                            label: 'Re-enable',
-                            icon: <Undo2 size={15} />,
-                            pending: updatingImageExclusions,
-                            onAction: () => void reenableImage(exclusion),
+                        <span className="text-sm font-medium tabular-nums" aria-live="polite">
+                          {currentSelectedRefs.length} selected
+                        </span>
+                        {currentSelectedRefs.length > selectedFilteredImageCount ? (
+                          <span className="text-xs text-muted-foreground">
+                            {currentSelectedRefs.length - selectedFilteredImageCount} outside this
+                            view
+                          </span>
+                        ) : null}
+                        <Button
+                          aria-label="Clear image selection"
+                          size="sm"
+                          variant="tertiary"
+                          onPress={() => setSelectedImageRefs(new Set())}
+                        >
+                          Clear
+                        </Button>
+                        <Button
+                          isDisabled={
+                            hasActiveRun ||
+                            discovering ||
+                            startingScan ||
+                            currentSelectedRefs.length === 0
                           }
-                        : {
-                            id: 'exclude',
-                            label: 'Exclude from scans',
-                            icon: <Ban size={15} />,
-                            pending: updatingImageExclusions,
-                            onAction: () => void excludeImages([image.full_ref]),
-                          },
-                    ];
-                    return (
-                      <div key={image.id} className="border-b border-border last:border-b-0">
-                        <div className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
-                          <Checkbox
-                            aria-label={`Select ${image.full_ref}`}
-                            className="shrink-0"
-                            isDisabled={Boolean(exclusion)}
-                            isSelected={selectedImageRefs.has(image.full_ref)}
-                            onChange={(next) => toggleImage(image.full_ref, next)}
-                            variant="secondary"
-                          >
-                            <Checkbox.Content>
-                              <Checkbox.Control>
-                                <Checkbox.Indicator />
-                              </Checkbox.Control>
-                            </Checkbox.Content>
-                          </Checkbox>
-                          <button
-                            type="button"
-                            aria-expanded={isOpen}
-                            onClick={() => toggleImageOpen(image.full_ref)}
-                            className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                          >
-                            <span className="min-w-0 flex-1">
-                              <span
-                                className="block truncate text-sm font-medium text-foreground"
-                                title={image.full_ref}
-                              >
-                                {ref.name}
-                              </span>
-                              <span className="block truncate text-xs text-muted-foreground">
-                                {subtitle}
-                              </span>
-                            </span>
-                            {health ? (
-                              <StatusTag
-                                tone={health.tone}
-                                className="shrink-0 text-sm font-medium text-foreground"
-                              >
-                                {health.label}
-                              </StatusTag>
-                            ) : null}
-                            <ChevronDown
-                              aria-hidden
-                              className={`size-4 shrink-0 text-muted-foreground transition-transform ${isOpen ? 'rotate-180' : ''}`}
-                            />
-                          </button>
-                          <RowActionsMenu
-                            label={`Actions for ${image.full_ref}`}
-                            items={menuItems}
-                          />
-                        </div>
-                        {isOpen ? (
-                          <div className="grid gap-6 border-t border-border bg-muted/20 p-4 sm:pl-12 md:grid-cols-2">
-                            <div className="min-w-0 space-y-2">
-                              <h3 className="text-xs font-medium text-muted-foreground">
-                                Registry
-                              </h3>
-                              <ImageRegistrySelect
-                                registries={registries}
-                                value={selectedRegistryID ?? null}
-                                isDisabled={savingImageRegistryRef === image.full_ref}
-                                onChange={(value) =>
-                                  void updateImageRegistry(image.full_ref, value)
-                                }
-                              />
-                              <p className="text-xs text-muted-foreground">{registryHint}</p>
+                          isPending={startingScan}
+                          size="sm"
+                          variant="primary"
+                          onPress={() => void startScan(currentSelectedRefs)}
+                        >
+                          Scan selected ({currentSelectedRefs.length})
+                        </Button>
+                        <Button
+                          isDisabled={
+                            hasActiveRun ||
+                            discovering ||
+                            startingScan ||
+                            currentSelectedRefs.length === 0
+                          }
+                          isPending={updatingImageExclusions}
+                          size="sm"
+                          variant="tertiary"
+                          onPress={() => void excludeImages(currentSelectedRefs)}
+                        >
+                          Exclude selected
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+                {imageFilter === 'missing' && discoveryChanges ? (
+                  <DiscoveryHistory
+                    changes={discoveryChanges}
+                    scans={latestScanByRef}
+                    query={imageSearch}
+                  />
+                ) : (
+                  <div>
+                    <div
+                      aria-hidden="true"
+                      className="hidden items-center gap-3 border-b border-border bg-muted/20 px-4 py-2 text-xs font-medium text-muted-foreground lg:grid lg:grid-cols-[1.25rem_minmax(0,1.8fr)_minmax(0,1fr)_7rem_10rem_4.5rem]"
+                    >
+                      <span />
+                      <span>Image / version</span>
+                      <span>Registry</span>
+                      <span>Locations</span>
+                      <span>Latest scan</span>
+                      <span className="sr-only">Actions</span>
+                    </div>
+                    {filteredPreviewImages.map((image) => {
+                      const locations = locationsFor(image);
+                      const exclusion = exclusionByRef.get(image.full_ref);
+                      const registryOverride = imageRegistryOverrideByRef.get(image.full_ref);
+                      const registryOverrideRule = imageRegistryOverrideRules.find((rule) =>
+                        imageRegistryRuleMatches(rule.pattern, image.full_ref)
+                      );
+                      const selectedRegistryID =
+                        registryOverride?.registry_id ?? registryOverrideRule?.registry_id;
+                      const effectiveRegistryID = selectedRegistryID ?? image.registry_id;
+                      const inferredRegistry = effectiveRegistryID
+                        ? registryByID.get(effectiveRegistryID)
+                        : undefined;
+                      const imageHost = imageRegistryHost(image.full_ref);
+                      const latestScan = latestScanByRef.get(image.full_ref);
+                      const health = healthByRef.get(image.full_ref);
+                      const isOpen = expandedImageRefs.has(image.full_ref);
+                      const registryHint = registryOverride
+                        ? 'Pinned for this image.'
+                        : registryOverrideRule
+                          ? 'Set by a registry pattern.'
+                          : image.registry_id
+                            ? inferredRegistry
+                              ? 'Matched automatically from the image host.'
+                              : 'The matched registry is not available in this workspace.'
+                            : imageHost
+                              ? `No registry configured for ${imageHost}; the reference is used as written.`
+                              : 'Automatic matching (Docker Hub).';
+                      const ref = displayImageRef(image.full_ref);
+                      const menuItems = [
+                        ...(latestScan
+                          ? [
+                              {
+                                id: 'open-scan',
+                                label: 'Open latest scan',
+                                icon: <ArrowUpRight size={15} />,
+                                onAction: () => router.push(`/scans/details/${latestScan.scan_id}`),
+                              },
+                            ]
+                          : []),
+                        exclusion
+                          ? {
+                              id: 'reenable',
+                              label: 'Re-enable',
+                              icon: <Undo2 size={15} />,
+                              pending: updatingImageExclusions,
+                              onAction: () => void reenableImage(exclusion),
+                            }
+                          : {
+                              id: 'exclude',
+                              label: 'Exclude from scans',
+                              icon: <Ban size={15} />,
+                              pending: updatingImageExclusions,
+                              onAction: () => void excludeImages([image.full_ref]),
+                            },
+                      ];
+                      return (
+                        <div key={image.id} className="border-b border-border last:border-b-0">
+                          <div className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-muted/40 lg:grid-cols-[1.25rem_minmax(0,1.8fr)_minmax(0,1fr)_7rem_10rem_4.5rem]">
+                            <Checkbox
+                              aria-label={`Select ${image.full_ref}`}
+                              className="row-span-2 lg:row-span-1"
+                              isDisabled={Boolean(exclusion)}
+                              isSelected={selectedImageRefs.has(image.full_ref)}
+                              onChange={(next) => toggleImage(image.full_ref, next)}
+                              variant="secondary"
+                            >
+                              <Checkbox.Content>
+                                <Checkbox.Control>
+                                  <Checkbox.Indicator />
+                                </Checkbox.Control>
+                              </Checkbox.Content>
+                            </Checkbox>
+                            <div className="col-start-2 row-start-1 min-w-0">
+                              <ImageReference fullRef={image.full_ref} />
                             </div>
-                            <div className="min-w-0 space-y-2">
-                              <h3 className="text-xs font-medium text-muted-foreground">
-                                Deployment locations
-                              </h3>
-                              <ul className="space-y-2">
-                                {locations.map((location) => (
-                                  <li
-                                    key={`${location.file}:${location.path}`}
-                                    className="min-w-0 text-xs"
-                                  >
-                                    <p
-                                      className="truncate font-mono text-foreground"
-                                      title={location.target ?? location.file}
-                                    >
-                                      {location.target
-                                        ? `Rendered from ${location.target}`
-                                        : location.file}
-                                    </p>
-                                    <p className="truncate text-muted-foreground">
-                                      {location.path} · {location.kind ?? 'Manifest'}
-                                      {location.name ? `/${location.name}` : ''}
-                                      {location.namespace ? ` · ${location.namespace}` : ''}
-                                    </p>
-                                  </li>
-                                ))}
-                              </ul>
+                            <p
+                              className="hidden min-w-0 truncate text-xs text-muted-foreground lg:col-start-3 lg:row-start-1 lg:block"
+                              title={ref.host || 'Docker Hub'}
+                            >
+                              {inferredRegistry?.name ?? (ref.host || 'Docker Hub')}
+                            </p>
+                            <Button
+                              variant="link"
+                              size="sm"
+                              className="hidden h-auto justify-start p-0 text-xs lg:col-start-4 lg:row-start-1 lg:inline-flex"
+                              onPress={() => toggleImageOpen(image.full_ref)}
+                              aria-expanded={isOpen}
+                              aria-controls={`image-details-${image.id}`}
+                            >
+                              {locations.length} {locations.length === 1 ? 'location' : 'locations'}
+                            </Button>
+                            <div className="col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-2 lg:col-start-5 lg:row-start-1 lg:block">
+                              {health ? (
+                                <StatusTag tone={health.tone}>{health.label}</StatusTag>
+                              ) : null}
+                              <span
+                                className="text-xs text-muted-foreground lg:mt-1 lg:block"
+                                title={latestScan ? fullDate(latestScan.created_at) : undefined}
+                              >
+                                {latestScan ? timeAgo(latestScan.created_at) : 'No scan yet'}
+                              </span>
+                            </div>
+                            <div className="col-start-3 row-span-2 row-start-1 flex items-center justify-end gap-1 lg:col-start-6 lg:row-span-1">
+                              <Button
+                                isIconOnly
+                                size="sm"
+                                variant="tertiary"
+                                aria-label={`${isOpen ? 'Hide' : 'Show'} details for ${image.full_ref}`}
+                                aria-expanded={isOpen}
+                                aria-controls={`image-details-${image.id}`}
+                                onPress={() => toggleImageOpen(image.full_ref)}
+                              >
+                                <ChevronDown
+                                  aria-hidden
+                                  className={`size-4 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
+                                />
+                              </Button>
+                              <RowActionsMenu
+                                label={`Actions for ${image.full_ref}`}
+                                items={menuItems}
+                              />
                             </div>
                           </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                  {filteredPreviewImages.length === 0 ? (
-                    <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-                      {imageSearch.trim()
-                        ? `No discovered images match “${imageSearch}”.`
-                        : 'No images in this group.'}
-                    </p>
-                  ) : null}
-                </div>
+                          {isOpen ? (
+                            <div
+                              id={`image-details-${image.id}`}
+                              className="grid gap-6 border-t border-border bg-muted/20 p-4 sm:pl-12 md:grid-cols-2"
+                            >
+                              <div className="space-y-2 md:col-span-2">
+                                <h3 className="text-sm font-medium">Latest scan</h3>
+                                <p className="break-words text-sm text-muted-foreground">
+                                  {health?.reason}
+                                </p>
+                                {latestScan ? (
+                                  <Link
+                                    className="inline-flex items-center gap-1 text-sm font-medium underline underline-offset-4"
+                                    href={`/scans/details/${latestScan.scan_id}`}
+                                  >
+                                    Open latest scan <ArrowUpRight size={14} />
+                                  </Link>
+                                ) : null}
+                              </div>
+                              <div className="min-w-0 space-y-2">
+                                <h3 className="text-xs font-medium text-muted-foreground">
+                                  Registry
+                                </h3>
+                                <ImageRegistrySelect
+                                  registries={registries}
+                                  value={selectedRegistryID ?? null}
+                                  isDisabled={savingImageRegistryRef === image.full_ref}
+                                  onChange={(value) =>
+                                    void updateImageRegistry(image.full_ref, value)
+                                  }
+                                />
+                                <p className="text-xs text-muted-foreground">{registryHint}</p>
+                              </div>
+                              <div className="min-w-0 space-y-2">
+                                <h3 className="text-xs font-medium text-muted-foreground">
+                                  Deployment locations
+                                </h3>
+                                <ul className="space-y-2">
+                                  {locations.map((location) => (
+                                    <li
+                                      key={`${location.file}:${location.path}`}
+                                      className="min-w-0 text-xs"
+                                    >
+                                      <p
+                                        className="truncate font-mono text-foreground"
+                                        title={location.target ?? location.file}
+                                      >
+                                        {location.target
+                                          ? `Rendered from ${location.target}`
+                                          : location.file}
+                                      </p>
+                                      <p className="truncate text-muted-foreground">
+                                        {location.path} · {location.kind ?? 'Manifest'}
+                                        {location.name ? `/${location.name}` : ''}
+                                        {location.namespace ? ` · ${location.namespace}` : ''}
+                                      </p>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                    {filteredPreviewImages.length === 0 ? (
+                      <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                        {imageSearch.trim()
+                          ? `No discovered images match “${imageSearch}”.`
+                          : 'No images in this group.'}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
               </Card.Content>
             </Card>
           )}
         </Tabs.Panel>
-        <Tabs.Panel id="review" className="outline-none">
+        <Tabs.Panel id="review" className="space-y-4 outline-none">
           {!preview ? (
             <EmptyState
               icon={<Search01Icon />}
@@ -1941,17 +2099,28 @@ export default function GitRepositoryDetailPage() {
               action={{ label: 'Run dry discovery', onClick: () => void discover() }}
             />
           ) : (
-            <DiscoveryReviewTable
-              pending={pendingCandidates}
-              handled={handledCandidates}
-              selectedIds={selectedCandidateIDs}
-              busy={ignoringCandidates}
-              onSelect={toggleCandidate}
-              onSelectMany={toggleAllPending}
-              onClear={() => toggleAllPending(false)}
-              onIgnoreSelected={() => void ignoreSelectedCandidates()}
-              onReview={review}
-            />
+            <>
+              <StatusAlert
+                status={pendingCandidates.length ? 'warning' : 'success'}
+                title={
+                  pendingCandidates.length
+                    ? 'Some deployment sources need your input'
+                    : 'All deployment markers reviewed'
+                }
+                description="Markers are paths that discovery could not fully resolve. Assign a Helm chart, choose a manifest source, or ignore a path. Already discovered images can be scanned while you review the remaining markers."
+              />
+              <DiscoveryReviewTable
+                pending={pendingCandidates}
+                handled={handledCandidates}
+                selectedIds={selectedCandidateIDs}
+                busy={ignoringCandidates}
+                onSelect={toggleCandidate}
+                onSelectMany={toggleAllPending}
+                onClear={() => toggleAllPending(false)}
+                onIgnoreSelected={() => void ignoreSelectedCandidates()}
+                onReview={review}
+              />
+            </>
           )}
         </Tabs.Panel>
         <Tabs.Panel id="tree" className="space-y-4 outline-none">
@@ -2022,9 +2191,9 @@ export default function GitRepositoryDetailPage() {
                                 <ul className="divide-y divide-border">
                                   {[...new Set(refs)].map((ref) => (
                                     <li key={ref} className="flex min-w-0 items-start gap-2 py-2">
-                                      <PackageIcon
-                                        size={14}
-                                        className="mt-0.5 shrink-0 text-muted-foreground"
+                                      <StatusDot
+                                        tone={healthByRef.get(ref)?.tone ?? 'muted'}
+                                        className="mt-1.5 shrink-0"
                                       />
                                       <Button
                                         variant="link"
@@ -2032,6 +2201,8 @@ export default function GitRepositoryDetailPage() {
                                         title={ref}
                                         onPress={() => {
                                           setImageSearch(ref);
+                                          setImageFilter('all');
+                                          setExpandedImageRefs(new Set([ref]));
                                           setDetailView('images');
                                         }}
                                       >
@@ -2060,67 +2231,7 @@ export default function GitRepositoryDetailPage() {
           )}
         </Tabs.Panel>
         <Tabs.Panel id="activity" className="outline-none">
-          <Card className="overflow-hidden gap-0 py-0">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-4">
-              <div>
-                <h2 className="text-sm font-medium">Recent activity</h2>
-              </div>
-              <span className="text-xs text-muted-foreground">{Math.min(runs.length, 6)} runs</span>
-            </div>
-            {runs.length === 0 ? (
-              <div className="space-y-2 px-4 py-12 text-center">
-                <Clock01Icon size={24} className="mx-auto text-muted-foreground" />
-                <p className="text-sm font-medium">No runs yet</p>
-                <p className="text-xs text-muted-foreground">
-                  Discover images to start recording repository activity.
-                </p>
-              </div>
-            ) : (
-              <ResourceList bordered={false} aria-label="Repository run history">
-                {runs.slice(0, 6).map((run) => {
-                  const errorSummary = summarizeError(run.error_message);
-                  return (
-                    <ResourceList.Item
-                      key={run.id}
-                      tone={run.status === 'failed' ? 'danger' : 'default'}
-                      title={labelFor(GIT_RUN_TRIGGER_LABELS, run.trigger)}
-                      description={
-                        <span title={[run.ref, run.commit_sha].filter(Boolean).join(' · ')}>
-                          {run.ref}
-                          {run.commit_sha ? ` · commit ${run.commit_sha.slice(0, 8)}` : ''}
-                          {' · '}
-                          {pluralize(run.image_count, 'image')} ·{' '}
-                          {pluralize(run.scan_count, 'scan')}
-                        </span>
-                      }
-                      meta={
-                        <>
-                          <StatusTag tone={gitRunTone(run.status)}>
-                            {labelFor(GIT_RUN_STATUS_LABELS, run.status)}
-                          </StatusTag>
-                          <span
-                            className="text-xs whitespace-nowrap text-muted-foreground"
-                            title={fullDate(run.created_at)}
-                          >
-                            {timeAgo(run.created_at)}
-                          </span>
-                        </>
-                      }
-                    >
-                      {errorSummary ? (
-                        <p
-                          className="line-clamp-2 text-xs text-destructive"
-                          title={run.error_message}
-                        >
-                          {errorSummary}
-                        </p>
-                      ) : null}
-                    </ResourceList.Item>
-                  );
-                })}
-              </ResourceList>
-            )}
-          </Card>
+          <RepositoryActivity runs={runs} />
         </Tabs.Panel>
       </Tabs>
 

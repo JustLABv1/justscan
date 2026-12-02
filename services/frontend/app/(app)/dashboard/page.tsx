@@ -158,6 +158,35 @@ function isScannerReady({
 }
 
 // ── page ─────────────────────────────────────────────────────────────
+/**
+ * Critical + high per finalized scan on the two most recent days that have
+ * evidence. Rising risk reads as bad (red), falling as good (green).
+ */
+function trendBetweenLastTwoDays(points: DashboardVulnTrendPoint[]) {
+  const days = points.filter(
+    (point) => point.critical + point.high + point.medium + point.low + point.unknown > 0
+  );
+  if (days.length < 2) return null;
+  const previous = days[days.length - 2];
+  const latest = days[days.length - 1];
+  const before = previous.critical + previous.high;
+  const now = latest.critical + latest.high;
+  const since = new Date(previous.date).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
+  if (before === 0 && now === 0) return null;
+  if (before === now) {
+    return { label: `vs ${since}`, tone: 'muted' as const, direction: 'flat' as const };
+  }
+  const change = before === 0 ? 100 : Math.round((Math.abs(now - before) / before) * 100);
+  return {
+    label: `${change}% vs ${since}`,
+    tone: now > before ? ('danger' as const) : ('success' as const),
+    direction: now > before ? ('up' as const) : ('down' as const),
+  };
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const workScope = useWorkScope();
@@ -512,6 +541,7 @@ export default function DashboardPage() {
   const criticalHighCount =
     (stats.severity_totals.critical ?? 0) + (stats.severity_totals.high ?? 0);
   const completedCount = stats.status_counts['completed'] ?? 0;
+  const criticalHighTrend = trendBetweenLastTwoDays(vulnTrends);
   const watchlistCoverage = getWatchlistCoverage(watchlistOverviewItems);
   const watchlistAttentionCount = getWatchlistPolicyAttentionItems(watchlistOverviewItems).length;
   const watchlistOverviewUnavailable = Boolean(watchlistOverviewError);
@@ -606,32 +636,32 @@ export default function DashboardPage() {
         />
       ) : null}
 
-      <StatStrip>
+      <StatStrip className="lg:grid-cols-6">
         <StatStripItem
           label="Scan runs"
-          value={stats.total_scans.toLocaleString()}
+          value={stats.total_scans}
           hint="Across workspace history"
           onPress={() => router.push('/scans')}
         />
         <StatStripItem
+          featured
           label="Critical + high"
           tone="danger"
-          value={criticalHighCount.toLocaleString()}
+          value={criticalHighCount}
+          trend={criticalHighTrend ?? undefined}
           hint="Findings in scan history"
           onPress={() => router.push('/scans?sort=risk_desc')}
         />
         <StatStripItem
           label="Policy failures"
           tone="warning"
-          value={policyFailures.today.toLocaleString()}
+          value={policyFailures.today}
           hint="Recorded today"
           onPress={() => router.push('/scans?policy=fail')}
         />
         <StatStripItem
           label="Active scans"
-          value={(
-            (stats.status_counts.running ?? 0) + (stats.status_counts.pending ?? 0)
-          ).toLocaleString()}
+          value={(stats.status_counts.running ?? 0) + (stats.status_counts.pending ?? 0)}
           hint="Running or queued"
           onPress={() => openBackgroundProcessCenter()}
         />

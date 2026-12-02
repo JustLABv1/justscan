@@ -20,6 +20,13 @@ export function PageHeaderSlotsProvider({ children }: { children: ReactNode }) {
 
 export const usePageHeaderSlots = () => useContext(PageHeaderSlotsContext);
 
+/**
+ * The icon of the navigation item the current page belongs to. The shell
+ * provides it so page headers carry the same mark as the rail without every
+ * route passing one.
+ */
+export const SectionIconContext = createContext<ReactNode>(null);
+
 export function PageHeadingSlot({ fallback }: { fallback: ReactNode }) {
   const slots = usePageHeaderSlots();
   return (

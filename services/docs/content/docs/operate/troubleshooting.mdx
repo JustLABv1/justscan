@@ -33,6 +33,10 @@ Compare the provider callback URL with the exact HTTPS URL used by the deployed 
 
 Confirm the registry's Xray mode and credentials match the intended behavior. Limited mode reads an existing result after warming through Artifactory; full mode needs Xray Read and Manage Xray Metadata to request a scan and verify that the provider result advances. Inspect the scan step and backend logs before retrying.
 
+## An image disappeared from Git discovery
+
+Check **Images → No longer found** for references present in earlier successful dry runs of the same Git ref. That view retains previous source locations and links to existing scans. A changed tag or digest is a different reference; discovery settings and ignored paths can also explain a changed inventory. Failed discoveries leave the last successful snapshot visible. Check **Activity** for failures and confirm the configured Git ref before interpreting a discovery difference. See [Git repository discovery](../scan-and-analyze/gitops#changes-between-discoveries).
+
 ## Notifications do not arrive
 
 Test the configured channel, inspect notification delivery logs and queued jobs in the same user or organization scope, and verify the destination's credentials and network reachability. For callbacks, confirm the target is public HTTPS or explicitly allowlisted and that it does not rely on redirects.

@@ -1,4 +1,6 @@
 'use client';
+
+import Link from 'next/link';
 import { useConfirmDialog } from '@/components/confirm-dialog';
 import { ManageSuppressionAccessModal } from '@/components/suppressions/manage-suppression-access-modal';
 import { useToast } from '@/components/toast';
@@ -348,7 +350,11 @@ export default function SuppressionsPage() {
 
       <>
         <Card className="gap-0 overflow-hidden py-0">
-          <Card.Header className="space-y-3 border-b p-4">
+          {/* Filters only help once there is something to filter. */}
+          <Card.Header
+            className="space-y-3 border-b p-4"
+            hidden={!loading && !error && total === 0 && !searchQuery && !statusFilter}
+          >
             <FilterChips
               label="Filter suppressions by status"
               onSelect={selectStatus}
@@ -408,7 +414,28 @@ export default function SuppressionsPage() {
                   >
                     Clear filters
                   </Button>
-                ) : null}
+                ) : (
+                  <>
+                    <ol className="flex flex-col gap-2 text-left text-sm sm:flex-row sm:gap-6">
+                      {['Open a scan', 'Pick a finding', 'Suppress it with a reason'].map(
+                        (step, index) => (
+                          <li key={step} className="flex items-center gap-2 text-muted-foreground">
+                            <span
+                              aria-hidden
+                              className="flex size-6 shrink-0 items-center justify-center rounded-full bg-brand/15 text-xs font-semibold text-brand"
+                            >
+                              {index + 1}
+                            </span>
+                            {step}
+                          </li>
+                        )
+                      )}
+                    </ol>
+                    <Button asChild variant="secondary">
+                      <Link href="/scans">Go to scans</Link>
+                    </Button>
+                  </>
+                )}
               </div>
             }
             error={error || undefined}

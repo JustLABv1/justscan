@@ -5,7 +5,25 @@ description: Discover container images from registry references, GitLab CI, Kust
 
 Connect a Git repository in the application, validate access, then run discovery before scheduling scans. A dry run renders the configured deployment inputs and discovers images only; it never queues scans.
 
-The **Git repositories** inventory shows scheduling and last-run information alongside each repository. Search by name, clone URL, or Git ref, or filter scheduled and manual repositories. Open a repository to use **Images** for scan selection, **Discovery review** for ambiguous deployment markers, **Source tree** for file-to-image relationships, **Configuration** for repository connection details, Helm sources, and ignored paths, and **Activity** for recent runs. Registry override patterns are expandable within the discovered-images panel; image search and bulk scan controls remain visible. In **Source tree**, expand a file to inspect image references, then select a reference to open its filtered **Images** view.
+The **Git repositories** inventory shows scheduling and last-run information alongside each repository. Search by name, clone URL, or Git ref, or filter scheduled and manual repositories. The repository detail page separates the latest successful discovery, the last scan run, and scan coverage. Coverage counts currently scan-enabled references whose latest scan completed; it does not mean that no vulnerabilities were found. Excluded references are outside the coverage denominator.
+
+Use **Images** for scan selection, **Discovery review** for ambiguous deployment markers, **Source tree** for file-to-image relationships, **Configuration** for Git connection, discovery settings, registry routing, and Helm sources, and **Activity** for discovery and scan history. In **Source tree**, expand a file and select an image to open its details in **Images**.
+
+## Scan discovered images
+
+Choose **Discover images** for an initial preview or **Refresh discovery** to inspect the repository again. **Scan N images** queues the current scan-enabled references; selecting image checkboxes changes the action to **Scan N selected**. The bulk toolbar also allows excluding selected references. **Select visible** only affects references matching the current search and filter. Selection is retained when filtering, and a new successful discovery clears the selection.
+
+The image inventory separates names and versions, registry, deployment locations, and latest scan status. Copy an image's full reference with its copy button, or expand its details to inspect source locations, select registry credentials, and open the latest scan. Unresolved discovery markers can indicate additional images that have not yet been resolved; they do not prevent scanning references already discovered.
+
+## Changes between discoveries
+
+The inventory uses the latest **successful dry run for the configured Git ref**. Failed discoveries do not replace that snapshot. After two successful dry runs, the summary shows added and no-longer-found references compared with the previous successful snapshot of the same Git ref. The **Added** filter shows the added references.
+
+**No longer found** retains references from all earlier successful discovery snapshots of that Git ref which are absent from the current snapshot, including references that were never scanned. Expand a historical reference to see its previous source locations and open its retained scan, if one exists. If a reference is discovered again, it returns to the current inventory.
+
+Comparison uses the complete image reference: a tag or digest change appears as one added reference and one removed reference. Changes to entrypoints, exclusions, or other discovery configuration can also change the inventory; absence does not prove that a file was deleted in Git. Comparison describes saved discoveries rather than a live view of the repository.
+
+Discovery never deletes existing scans, findings, or scan history. Missing references are not selected for scans from the current inventory. See the [discovery comparison API](../reference/git-discovery-comparison) for the read-only response contract and [scan lifecycle](./scan-lifecycle) for scan outcomes.
 
 ## Discovery modes
 

@@ -67,6 +67,7 @@ import {
   SearchField,
   Select,
   ResourceGrid,
+  ResourceGridSkeleton,
   Spinner,
   TextArea,
   useOverlayState,
@@ -785,10 +786,7 @@ export default function StatusPagesPage() {
       ) : null}
 
       {loading ? (
-        <div className="flex justify-center py-16" role="status">
-          <Spinner size="lg" />
-          <span className="sr-only">Loading status pages</span>
-        </div>
+        <ResourceGridSkeleton count={2} label="Loading status pages" />
       ) : pages.length === 0 ? (
         error ? null : (
           <EmptyState
@@ -800,6 +798,7 @@ export default function StatusPagesPage() {
             description="Create one to publish current image-tag health for a curated or global set of workloads."
             icon={<EyeIcon size={28} />}
             title="No status pages yet"
+            steps={['Choose tags or images to include', 'Pick who can see it', 'Share the link']}
           />
         )
       ) : (

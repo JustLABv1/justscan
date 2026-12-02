@@ -26,6 +26,8 @@ export function StatStripItem({
   tone,
   mono,
   selected,
+  featured,
+  trend,
   onPress,
 }: {
   label: string;
@@ -34,23 +36,57 @@ export function StatStripItem({
   tone?: StatusDotTone | 'default';
   mono?: boolean;
   selected?: boolean;
+  /** The figure the page is about: twice as wide, larger, in its tone colour. */
+  featured?: boolean;
+  /** Change against the previous period. Up is bad for risk figures, so callers pick the tone. */
+  trend?: {
+    label: string;
+    tone: 'danger' | 'success' | 'muted';
+    direction: 'up' | 'down' | 'flat';
+  };
   onPress?: () => void;
 }) {
-  const className =
-    'flex min-w-0 flex-col gap-1 bg-card px-4 py-3.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
+  const className = cn(
+    'flex min-w-0 flex-col gap-1 bg-card px-4 py-3.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+    featured && 'col-span-2 md:col-span-1 lg:col-span-2'
+  );
+  const valueTone =
+    featured && tone === 'danger'
+      ? 'text-destructive'
+      : featured && tone === 'warning'
+        ? 'text-warning'
+        : 'text-foreground';
   const content = (
     <>
       <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
         <StatusDot tone={!tone || tone === 'default' ? 'muted' : tone} className="size-1.5" />
         {label}
       </span>
-      <span
-        className={cn(
-          'truncate text-2xl font-semibold tabular-nums text-foreground',
-          mono && 'font-mono'
-        )}
-      >
-        {value}
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span
+          className={cn(
+            'truncate font-semibold tabular-nums',
+            featured ? 'text-3xl' : 'text-2xl',
+            valueTone,
+            mono && 'font-mono'
+          )}
+        >
+          {value}
+        </span>
+        {trend ? (
+          <span
+            className={cn(
+              'shrink-0 text-xs font-medium tabular-nums',
+              trend.tone === 'danger'
+                ? 'text-destructive'
+                : trend.tone === 'success'
+                  ? 'text-success'
+                  : 'text-muted-foreground'
+            )}
+          >
+            {trend.direction === 'up' ? '↑' : trend.direction === 'down' ? '↓' : '→'} {trend.label}
+          </span>
+        ) : null}
       </span>
       {hint ? <span className="truncate text-xs text-muted-foreground">{hint}</span> : null}
     </>

@@ -366,16 +366,37 @@ export const TextField = ({
   fullWidth: _fullWidth,
   ...props
 }: Aria.TextFieldProps & { fullWidth?: boolean }) => <Aria.TextField {...props} />;
+/** The `aria-label` of the first descendant element that carries one. */
+function findInputAriaLabel(node: unknown): string | undefined {
+  if (!React.isValidElement<{ children?: React.ReactNode; 'aria-label'?: string }>(node)) {
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const found = findInputAriaLabel(child);
+        if (found) return found;
+      }
+    }
+    return undefined;
+  }
+  if (typeof node.props['aria-label'] === 'string') return node.props['aria-label'];
+  return findInputAriaLabel(node.props.children);
+}
+
 export const SearchField = Object.assign(
   function SearchField({
     className,
     variant: _variant,
     ...props
   }: React.ComponentProps<typeof Aria.SearchField> & { variant?: string }) {
+    // React Aria labels the field from its root. Several call sites only put
+    // `aria-label` on the inner input, so lift it up when the root has none.
+    const ariaLabel =
+      props['aria-label'] ??
+      (props['aria-labelledby'] ? undefined : findInputAriaLabel(props.children));
     return (
       <Aria.SearchField
         className={cn('min-w-0', typeof className === 'string' && className)}
         {...props}
+        aria-label={ariaLabel}
       />
     );
   },

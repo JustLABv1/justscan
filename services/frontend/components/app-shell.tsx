@@ -23,11 +23,12 @@ import {
   AIContextBridgeProvider,
   useAIContextBridge,
 } from '@/components/assistant/ai-context-bridge';
-import { PageHeaderSlotsProvider } from '@/components/ui/page-header-slots';
+import { PageHeaderSlotsProvider, SectionIconContext } from '@/components/ui/page-header-slots';
 import { ToastProvider } from '@/components/toast';
 import {
   adminEntryGroup,
   adminNavGroups,
+  currentSectionItem,
   currentSectionLabel,
   workspaceNavGroups,
   type NavGroup,
@@ -71,28 +72,39 @@ function DeferredWorkspaceTourProvider(props: WorkspaceTourProviderProps) {
 interface AppShellProps {
   children: React.ReactNode;
   initialUser: ShellUser;
+  /** Read from the `sidebar_collapsed` cookie on the server, so the rail renders folded from the first paint. */
+  initialCollapsed?: boolean;
 }
 
-export function AppShell({ children, initialUser }: AppShellProps) {
+const SIDEBAR_COOKIE = 'sidebar_collapsed';
+
+function persistCollapsed(next: boolean) {
+  localStorage.setItem(SIDEBAR_COOKIE, String(next));
+  document.cookie = `${SIDEBAR_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
+}
+
+export function AppShell({ children, initialUser, initialCollapsed = false }: AppShellProps) {
   return (
     <AIContextBridgeProvider>
       <PageHeaderSlotsProvider>
-        <AppShellInner initialUser={initialUser}>{children}</AppShellInner>
+        <AppShellInner initialUser={initialUser} initialCollapsed={initialCollapsed}>
+          {children}
+        </AppShellInner>
       </PageHeaderSlotsProvider>
     </AIContextBridgeProvider>
   );
 }
 
-function AppShellInner({ children, initialUser }: AppShellProps) {
+function AppShellInner({ children, initialUser, initialCollapsed = false }: AppShellProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { setRouteContext } = useAIContextBridge();
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
   const isAssistantRoute = pathname.startsWith('/assistant');
   const [user, setUser] = useState(initialUser);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [manageOpen, setManageOpen] = useState(false);
-  const collapsedRef = useRef(false);
+  const collapsedRef = useRef(initialCollapsed);
   const [mounted, setMounted] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [contentScrolled, setContentScrolled] = useState(false);
@@ -144,12 +156,14 @@ function AppShellInner({ children, initialUser }: AppShellProps) {
   }, []);
 
   useEffect(() => {
-    if (localStorage.getItem('sidebar_collapsed') === 'true') {
+    // One-time migration for sessions that only stored the choice in localStorage.
+    if (!initialCollapsed && localStorage.getItem(SIDEBAR_COOKIE) === 'true') {
       collapsedRef.current = true;
+      persistCollapsed(true);
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setCollapsed(true);
     }
-  }, []);
+  }, [initialCollapsed]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -300,7 +314,7 @@ function AppShellInner({ children, initialUser }: AppShellProps) {
   function handleCollapsedChange(next: boolean) {
     collapsedRef.current = next;
     setCollapsed(next);
-    localStorage.setItem('sidebar_collapsed', String(next));
+    persistCollapsed(next);
   }
 
   function handleLogout() {
@@ -363,6 +377,7 @@ function AppShellInner({ children, initialUser }: AppShellProps) {
   const navigationGroups: NavGroup[] = isAdminRoute
     ? adminNavGroups
     : [...workspaceNavGroups, ...(user?.role === 'admin' ? [adminEntryGroup] : [])];
+  const SectionIcon = currentSectionItem(navigationGroups, pathname)?.Icon;
 
   return (
     <DeferredWorkspaceTourProvider
@@ -430,7 +445,11 @@ function AppShellInner({ children, initialUser }: AppShellProps) {
                 }`}
               >
                 <div className={isAssistantRoute ? 'min-h-0 flex-1 overflow-hidden' : ''}>
-                  {children}
+                  <SectionIconContext.Provider
+                    value={SectionIcon ? <SectionIcon size={20} aria-hidden /> : null}
+                  >
+                    {children}
+                  </SectionIconContext.Provider>
                 </div>
               </main>
             </NavRail.Inset>

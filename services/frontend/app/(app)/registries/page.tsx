@@ -50,6 +50,7 @@ import {
   SearchField,
   Select,
   ResourceGrid,
+  ResourceGridSkeleton,
   Chip,
   Label,
   useOverlayState,
@@ -456,6 +457,7 @@ export default function RegistriesPage() {
           <EmptyState
             icon={<ServerStack01Icon size={28} />}
             title="No registries configured"
+            steps={['Add the registry URL', 'Pick Trivy or Xray', 'Scan private images from it']}
             description="Add a private Docker registry and choose the scanner that will evaluate images from it."
             action={
               canMutateActiveScope ? { label: 'Add Registry', onClick: openCreate } : undefined
@@ -467,11 +469,7 @@ export default function RegistriesPage() {
         isEmpty={registries.length === 0}
         loading={loading}
         retry={() => void load()}
-        loadingFallback={
-          <div className="flex min-h-48 items-center justify-center" role="status">
-            <div className="size-5 animate-spin rounded-full border-2 border-primary/30 border-t-accent" />
-          </div>
-        }
+        loadingFallback={<ResourceGridSkeleton count={3} label="Loading registries" />}
       >
         <div className="space-y-4">
           <Card className="gap-0 py-0">

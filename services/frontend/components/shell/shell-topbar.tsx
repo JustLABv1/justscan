@@ -55,32 +55,28 @@ export function ShellTopbar({
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         <PageHeadingSlot fallback={section} />
       </nav>
-      <div
-        id="tour-topbar-actions"
-        className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2"
-      >
-        <PageActionsSlot />
-        <Button
-          aria-label="Open command palette"
-          className="md:hidden"
-          isIconOnly
-          onPress={onSearch}
-          variant="ghost"
-        >
+      {/* Phones: search and account stay on the breadcrumb row. */}
+      <div className="ml-auto flex shrink-0 items-center gap-1 md:hidden">
+        <Button aria-label="Open command palette" isIconOnly onPress={onSearch} variant="ghost">
           <Search01Icon size={16} />
         </Button>
-        <div className="md:hidden">
-          <UserMenu
-            triggerId="tour-user-menu"
-            placement="bottom end"
-            onLogout={onLogout}
-            onRetakeTour={onRetakeTour}
-          >
-            <Avatar variant="soft" color="accent" className="size-9">
-              <Avatar.Fallback>{accountInitial(user)}</Avatar.Fallback>
-            </Avatar>
-          </UserMenu>
-        </div>
+        <UserMenu
+          triggerId="tour-user-menu"
+          placement="bottom end"
+          onLogout={onLogout}
+          onRetakeTour={onRetakeTour}
+        >
+          <Avatar variant="soft" color="accent" className="size-9">
+            <Avatar.Fallback>{accountInitial(user)}</Avatar.Fallback>
+          </Avatar>
+        </UserMenu>
+      </div>
+      {/* Page actions: own scrollable row on phones, inline on the right from md up. */}
+      <div
+        id="tour-topbar-actions"
+        className="-mx-4 flex w-[calc(100%+2rem)] min-w-0 items-center gap-2 overflow-x-auto px-4 has-[>div:empty]:hidden md:mx-0 md:ml-auto md:w-auto md:justify-end md:overflow-visible md:px-0 [&>div]:flex-nowrap"
+      >
+        <PageActionsSlot />
       </div>
     </header>
   );

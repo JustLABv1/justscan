@@ -4,13 +4,13 @@ import { StatusTag } from '@/components/ui/status-dot';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight, Container } from 'lucide-react';
-import { Button, Card, ResourceList } from '@/components/ui';
+import { Button, Card } from '@/components/ui';
 import { SeverityCounts, StatusBadge } from '@/components/ui/badges';
 import { StatusAlert } from '@/components/ui/form-alert';
 import { useWorkScope } from '@/hooks/use-work-scope';
 import { useConditionalInterval } from '@/hooks/use-conditional-interval';
 import { listScanImages, type ImageOverview } from '@/lib/api';
-import { isAbortError } from '@/lib/utils';
+import { cn, isAbortError } from '@/lib/utils';
 import { timeAgo } from '@/lib/time';
 import { pluralize, splitImageRef } from '@/lib/labels';
 
@@ -43,7 +43,7 @@ function ImageReview({ refreshKey, activeScans }: { refreshKey: number; activeSc
     const controller = new AbortController();
     listScanImages(
       1,
-      6,
+      9,
       undefined,
       undefined,
       undefined,
@@ -101,11 +101,12 @@ function ImageReview({ refreshKey, activeScans }: { refreshKey: number; activeSc
         </div>
       ) : null}
       {loading ? (
-        <ul className="divide-y divide-border border-t border-border" aria-busy>
-          {Array.from({ length: 5 }, (_, i) => (
-            <li key={i} className="px-4 py-3">
-              <div className="h-9 animate-pulse rounded bg-muted" />
-            </li>
+        <ul
+          className="grid grid-cols-1 gap-2 border-t border-border p-4 sm:grid-cols-2 2xl:grid-cols-3"
+          aria-busy
+        >
+          {Array.from({ length: 6 }, (_, i) => (
+            <li key={i} className="h-[5.5rem] animate-pulse rounded-xl bg-muted" />
           ))}
         </ul>
       ) : error && images.length === 0 ? (
@@ -124,13 +125,17 @@ function ImageReview({ refreshKey, activeScans }: { refreshKey: number; activeSc
           </Button>
         </div>
       ) : (
-        <ResourceList
-          bordered={false}
-          className="border-t border-border"
+        <ul
+          className="grid grid-cols-1 gap-2 border-t border-border p-4 sm:grid-cols-2 2xl:grid-cols-3"
           aria-label="Dashboard image health"
         >
-          {images.map(renderImageHealthRow)}
-        </ResourceList>
+          {/* Keep the server's risk order, but move images without results to the end. */}
+          {[...images]
+            .sort((a, b) => Number(postureOf(a) === 'failed') - Number(postureOf(b) === 'failed'))
+            .map((image) => (
+              <ImageHealthTile key={image.image_name} image={image} />
+            ))}
+        </ul>
       )}
       <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
         {error
@@ -141,37 +146,80 @@ function ImageReview({ refreshKey, activeScans }: { refreshKey: number; activeSc
   );
 }
 
-function renderImageHealthRow(image: ImageOverview) {
+type Posture = 'critical' | 'high' | 'medium' | 'low' | 'clean' | 'failed';
+
+function postureOf(image: ImageOverview): Posture {
+  if (image.health_status === 'failed') return 'failed';
+  if (image.health_critical_count > 0) return 'critical';
+  if (image.health_high_count > 0) return 'high';
+  if (image.health_medium_count > 0) return 'medium';
+  if (image.health_low_count > 0) return 'low';
+  return 'clean';
+}
+
+const POSTURE_COLOR: Record<Exclude<Posture, 'failed'>, string> = {
+  critical: 'var(--severity-critical)',
+  high: 'var(--severity-high)',
+  medium: 'var(--severity-medium)',
+  low: 'var(--severity-low)',
+  clean: 'var(--success)',
+};
+
+/**
+ * One image as a tile tinted by its worst open finding, so the grid reads as
+ * a posture map at a glance: red and orange first, green when clean.
+ */
+function ImageHealthTile({ image }: { image: ImageOverview }) {
   const { host, name } = splitImageRef(image.image_name);
-  const needsAttention = image.health_policy_failed || image.health_critical_count > 0;
+  const posture = postureOf(image);
+  const color = posture === 'failed' ? null : POSTURE_COLOR[posture];
   return (
-    <ResourceList.Item
-      key={image.image_name}
-      href={`/scans?image=${encodeURIComponent(image.image_name)}`}
-      tone={needsAttention ? 'danger' : 'default'}
-      media={
-        <span className="flex size-8 items-center justify-center rounded-lg border border-border bg-muted/40">
-          <Container className="size-4 text-muted-foreground" />
-        </span>
-      }
-      title={name}
-      titleTooltip={image.image_name}
-      description={[image.health_tag, host, timeAgo(image.latest_scan_at)]
-        .filter(Boolean)
-        .join(' · ')}
-      meta={
-        <>
+    <li className="min-w-0">
+      <Link
+        href={`/scans?image=${encodeURIComponent(image.image_name)}`}
+        title={image.image_name}
+        className={cn(
+          'flex h-full min-w-0 flex-col justify-between gap-3 rounded-xl p-3 ring-1 ring-inset outline-none transition-[filter,box-shadow] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring',
+          posture === 'failed' && 'bg-muted/30 ring-border [border-style:dashed]'
+        )}
+        style={
+          color
+            ? {
+                backgroundColor: `color-mix(in oklab, ${color} 10%, var(--card))`,
+                ['--tw-ring-color' as string]: `color-mix(in oklab, ${color} 30%, transparent)`,
+              }
+            : undefined
+        }
+      >
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-foreground">{name}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {[image.health_tag, host, timeAgo(image.latest_scan_at)].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+          {image.health_policy_failed ? (
+            <StatusTag tone="danger">Policy</StatusTag>
+          ) : posture === 'failed' ? (
+            <StatusBadge
+              status={image.health_status}
+              externalStatus={image.health_external_status}
+            />
+          ) : null}
+        </div>
+        {posture === 'clean' ? (
+          <span className="text-xs font-medium text-success">No open findings</span>
+        ) : posture === 'failed' ? (
+          <span className="text-xs text-muted-foreground">No results from the latest scan</span>
+        ) : (
           <SeverityCounts
             critical={image.health_critical_count}
             high={image.health_high_count}
             medium={image.health_medium_count}
             low={image.health_low_count}
-            emptyLabel={image.health_status === 'failed' ? 'No results' : 'No findings'}
           />
-          <StatusBadge status={image.health_status} externalStatus={image.health_external_status} />
-          {image.health_policy_failed ? <StatusTag tone="danger">Policy failed</StatusTag> : null}
-        </>
-      }
-    />
+        )}
+      </Link>
+    </li>
   );
 }

@@ -10,7 +10,6 @@ import { fieldSelectTriggerClassName } from '@/components/ui/form-styles';
 import { LoadableCollectionState } from '@/components/ui/loadable-collection-state';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
-import { Skeleton } from '@/components/ui/skeleton';
 import { useClientAuth } from '@/hooks/use-client-auth';
 import { useOrgDirectory } from '@/hooks/use-org-name-map';
 import { useWorkScope } from '@/hooks/use-work-scope';
@@ -42,7 +41,7 @@ import {
   Modal,
   parseColor,
   ResourceGrid,
-  ResourceList,
+  ResourceGridSkeleton,
   SearchField,
   Select,
   Spinner,
@@ -365,6 +364,7 @@ export default function TagsPage() {
           <EmptyState
             icon={<Tag01Icon size={28} />}
             title="No tags yet"
+            steps={['Create a tag with a colour', 'Assign it to scans', 'Filter scans by tag']}
             description="Create color-coded tags to group and filter your scans. Tags can be assigned to any scan."
             action={canMutateActiveScope ? { label: 'New tag', onClick: openCreate } : undefined}
           />
@@ -375,18 +375,11 @@ export default function TagsPage() {
         loading={loading}
         retry={() => void load()}
         loadingFallback={
-          <ResourceList role="status" aria-label="Loading tags">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <li key={i} className="flex items-center gap-3 px-4 py-3">
-                <Skeleton className="size-4 shrink-0 rounded-full" />
-                <div className="flex-1 space-y-1.5">
-                  <Skeleton className="h-4 w-28 rounded" />
-                  <Skeleton className="h-3 w-20 rounded" />
-                </div>
-                <Skeleton className="size-7 rounded-lg" />
-              </li>
-            ))}
-          </ResourceList>
+          <ResourceGridSkeleton
+            count={8}
+            label="Loading tags"
+            className="sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
+          />
         }
       >
         <div className="space-y-4">

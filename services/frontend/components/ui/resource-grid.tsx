@@ -123,3 +123,39 @@ function ResourceCard({
 }
 
 export const ResourceGrid = Object.assign(ResourceGridRoot, { Card: ResourceCard });
+
+/** Placeholder cards in the grid's own shape, so loading does not shift the layout. */
+export function ResourceGridSkeleton({
+  count = 6,
+  label,
+  className,
+}: {
+  count?: number;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <ul
+      role="status"
+      aria-label={label}
+      aria-busy
+      className={cn('grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3', className)}
+    >
+      {Array.from({ length: count }, (_, index) => (
+        <li
+          key={index}
+          className="flex flex-col overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
+        >
+          <div className="flex items-start gap-3 p-4">
+            <span className="size-10 shrink-0 animate-pulse rounded-xl bg-muted" />
+            <span className="flex min-w-0 flex-1 flex-col gap-2 pt-0.5">
+              <span className="h-4 w-1/2 animate-pulse rounded bg-muted" />
+              <span className="h-3 w-3/4 animate-pulse rounded bg-muted" />
+            </span>
+          </div>
+          <div className="mt-auto h-10 border-t border-border bg-muted/30" />
+        </li>
+      ))}
+    </ul>
+  );
+}

@@ -105,12 +105,17 @@ export function isActiveRoute(pathname: string, href: string) {
   return pathname === href || (href !== '/admin' && pathname.startsWith(href + '/'));
 }
 
-/** The label of the deepest nav item that matches the current route. */
-export function currentSectionLabel(groups: NavGroup[], pathname: string) {
-  const match = groups
+/** The deepest nav item that matches the current route. */
+export function currentSectionItem(groups: NavGroup[], pathname: string): NavItem | undefined {
+  return groups
     .flatMap((group) => group.items)
     .filter((item) => isActiveRoute(pathname, item.href))
-    .sort((a, b) => b.href.length - a.href.length)[0]?.label;
+    .sort((a, b) => b.href.length - a.href.length)[0];
+}
+
+/** The label of the deepest nav item that matches the current route. */
+export function currentSectionLabel(groups: NavGroup[], pathname: string) {
+  const match = currentSectionItem(groups, pathname)?.label;
   if (match) return match === 'Dashboard' ? 'Overview' : match;
   if (pathname.startsWith('/assistant')) return 'Assistant';
   if (pathname.startsWith('/profile')) return 'Profile';

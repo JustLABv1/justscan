@@ -333,14 +333,15 @@ export const Tooltip = Object.assign(
     delay?: number;
     isDisabled?: boolean;
   }) {
+    // Always controlled: switching `open` between false and undefined when
+    // `isDisabled` flips would move Radix between controlled and uncontrolled.
+    const [open, setOpen] = React.useState(false);
     return (
-      <>
-        <TooltipPrimitive.Provider delayDuration={delay}>
-          <TooltipPrimitive.Root open={isDisabled ? false : undefined}>
-            {children}
-          </TooltipPrimitive.Root>
-        </TooltipPrimitive.Provider>
-      </>
+      <TooltipPrimitive.Provider delayDuration={delay}>
+        <TooltipPrimitive.Root open={!isDisabled && open} onOpenChange={setOpen}>
+          {children}
+        </TooltipPrimitive.Root>
+      </TooltipPrimitive.Provider>
     );
   },
   {

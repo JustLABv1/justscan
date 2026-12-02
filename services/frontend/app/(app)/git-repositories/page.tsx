@@ -10,6 +10,7 @@ import {
   Select,
   SearchField,
   ResourceGrid,
+  ResourceGridSkeleton,
   Switch,
   TextArea,
   useOverlayState,
@@ -363,6 +364,11 @@ export default function GitRepositoriesPage() {
           <EmptyState
             icon={<GitBranchIcon />}
             title="No Git repositories connected"
+            steps={[
+              'Connect a repository',
+              'JustScan finds image references',
+              'Scan them on demand or on a schedule',
+            ]}
             description="Connect a GitOps repository to discover its declared container images."
             action={{ label: 'Connect repository', onClick: connect }}
           />
@@ -371,13 +377,7 @@ export default function GitRepositoriesPage() {
         errorTitle="Git repositories failed to load"
         isEmpty={repositories.length === 0}
         loading={loading}
-        loadingFallback={
-          <Card>
-            <Card.Content className="py-12 text-sm text-muted-foreground" role="status">
-              Loading Git repositories…
-            </Card.Content>
-          </Card>
-        }
+        loadingFallback={<ResourceGridSkeleton count={2} label="Loading Git repositories" />}
         retry={() => void load()}
       >
         <div className="space-y-4">

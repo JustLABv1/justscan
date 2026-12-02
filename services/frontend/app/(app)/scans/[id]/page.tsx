@@ -21,6 +21,7 @@ import { FormAlert, StatusAlert } from '@/components/ui/form-alert';
 import { FormField } from '@/components/ui/form-field';
 import { fieldSelectTriggerClassName, nativeFieldClassName } from '@/components/ui/form-styles';
 import { PageContainer, PageTitle } from '@/components/ui/page-header';
+import { ScanPostureHero } from '@/components/scans/scan-posture-hero';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { ScanDetailSkeleton } from '@/components/ui/skeleton';
@@ -127,7 +128,6 @@ import { parseDate } from '@internationalized/date';
 import {
   ArrowLeft01Icon,
   Cancel01Icon,
-  CheckmarkCircle02Icon,
   Comment01Icon,
   Copy01Icon,
   Delete01Icon,
@@ -2593,7 +2593,20 @@ function ScanDetailContent() {
               {blockedPolicyDetails.summary}
             </p>
           ) : null}
-          <StatStrip className="lg:grid-cols-4">
+          {scan.status === 'completed' ? (
+            <ScanPostureHero
+              scan={scan}
+              totalFindings={scanVulnerabilityTotal}
+              fixableFindings={vulnerabilitiesWithFix}
+              policyBlockers={policyBlockerCount}
+              onShowFixable={() => {
+                setActiveTab('vulns');
+                setHasFix(true);
+                setPage(1);
+              }}
+            />
+          ) : null}
+          <StatStrip className="lg:grid-cols-3">
             <ScanOverviewMetric
               label="Vulnerabilities"
               value={scanVulnerabilityTotal}
@@ -2613,17 +2626,6 @@ function ScanDetailContent() {
               }}
               icon={<Shield01Icon size={17} />}
               tone="danger"
-            />
-            <ScanOverviewMetric
-              label="Fixable at scan"
-              value={vulnerabilitiesWithFix}
-              onPress={() => {
-                setActiveTab('vulns');
-                setHasFix(!hasFix);
-                setPage(1);
-              }}
-              icon={<CheckmarkCircle02Icon size={17} />}
-              tone="success"
             />
             <ScanOverviewMetric
               label="Policy blockers"
@@ -2769,10 +2771,9 @@ function ScanDetailContent() {
                   </StatusTag>
                 ) : null}
                 <Dropdown>
-                  <Dropdown.Trigger>
-                    <Button size="sm" variant="outline">
-                      Saved view
-                    </Button>
+                  {/* The trigger is the button; nesting a Button inside it would nest <button>s. */}
+                  <Dropdown.Trigger className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+                    Saved view
                   </Dropdown.Trigger>
                   <Dropdown.Popover className="min-w-56">
                     <Dropdown.Menu

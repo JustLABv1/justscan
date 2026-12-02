@@ -209,7 +209,16 @@ function ScheduleSummary({
   );
 }
 
-function PolicyPostureCell({ posture, item }: { posture: WatchlistPosture; item: WatchlistItem }) {
+function PolicyPostureCell({
+  posture,
+  item,
+  sharedFailureCount = 0,
+}: {
+  posture: WatchlistPosture;
+  item: WatchlistItem;
+  /** Other images that failed with the same message; summarised above the list. */
+  sharedFailureCount?: number;
+}) {
   const failedPolicies = item.compliance_summary?.failed_policy_names ?? [];
   const allPolicies = item.compliance_summary?.policy_names ?? [];
   const policyTitle =
@@ -227,7 +236,11 @@ function PolicyPostureCell({ posture, item }: { posture: WatchlistPosture; item:
       title={policyTitle}
       detail={
         <>
-          <p className="truncate">{posture.description}</p>
+          <p className="truncate">
+            {sharedFailureCount > 0
+              ? `Same error as ${sharedFailureCount} other ${sharedFailureCount === 1 ? 'image' : 'images'}`
+              : posture.description}
+          </p>
           {posture.kind !== 'intelligence_pending' ? (
             <div className="empty:hidden">
               <IntelligenceSummaryChip compact summary={item.intelligence_summary} />
@@ -771,6 +784,25 @@ export default function WatchlistPage() {
     searchQuery.trim().length > 0 || statusFilter !== 'all' || focusFilter !== 'all';
 
   const visibleWritableIds = writableItemIds(filteredItems);
+  // Identical scan failures are summarised once above the list instead of repeating per row.
+  const sharedFailures = useMemo(() => {
+    const groups = new Map<string, WatchlistItem[]>();
+    for (const item of items) {
+      const posture = getWatchlistPosture(item);
+      if (posture.kind !== 'scan_failed') continue;
+      // Group on the summarised message: the raw detail often names the image.
+      const key = posture.description;
+      groups.set(key, [...(groups.get(key) ?? []), item]);
+    }
+    return [...groups.entries()].filter(([, group]) => group.length > 1);
+  }, [items]);
+  const sharedFailureCountById = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const [, group] of sharedFailures) {
+      for (const item of group) counts.set(item.id, group.length - 1);
+    }
+    return counts;
+  }, [sharedFailures]);
   const allVisibleSelected =
     visibleWritableIds.length > 0 && visibleWritableIds.every((id) => selectedIds.has(id));
 
@@ -868,10 +900,31 @@ export default function WatchlistPage() {
         />
       ) : null}
 
+      {sharedFailures.map(([message, group]) => (
+        <StatusAlert
+          key={message}
+          status="danger"
+          title={`${group.length} images fail with the same error`}
+          description={
+            <>
+              <span className="block">{message}</span>
+              <span className="mt-1 block font-mono text-xs text-muted-foreground">
+                {group.map((item) => `${item.image_name}:${item.image_tag}`).join(', ')}
+              </span>
+            </>
+          }
+        />
+      ))}
+
       {!loading && !error && items.length === 0 ? (
         <EmptyState
           icon={<EyeIcon size={28} />}
           title="No images being watched"
+          steps={[
+            'Add an image and tag',
+            'Set a scan schedule',
+            'Get notified when posture changes',
+          ]}
           description="Add a Docker image to scan it on a recurring schedule and receive follow-up when its posture changes."
           action={canMutateActiveScope ? { label: 'Add Image', onClick: openCreate } : undefined}
         />
@@ -1122,7 +1175,11 @@ export default function WatchlistPage() {
                       }
                       meta={
                         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-start sm:gap-4">
-                          <PolicyPostureCell posture={posture} item={item} />
+                          <PolicyPostureCell
+                            posture={posture}
+                            item={item}
+                            sharedFailureCount={sharedFailureCountById.get(item.id) ?? 0}
+                          />
                           <LastScanState item={item} hourCycle={hourCycle} />
                           <ScheduleSummary item={item} hourCycle={hourCycle} />
                         </div>

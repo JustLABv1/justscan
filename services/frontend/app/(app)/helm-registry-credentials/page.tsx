@@ -300,6 +300,11 @@ export default function HelmRegistryCredentialsPage() {
             icon={<Key01Icon size={28} />}
             eyebrow="Helm dependencies"
             title="No Helm credentials yet"
+            steps={[
+              'Add the chart registry URL',
+              'Store a token or password',
+              'Scan charts with private dependencies',
+            ]}
             description="Add a private OCI or HTTP chart credential to resolve protected dependencies without exposing it in image-scanning workflows."
             action={{ label: 'Add credential', onClick: () => open() }}
           />

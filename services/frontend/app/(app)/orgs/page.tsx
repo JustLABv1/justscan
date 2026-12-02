@@ -27,10 +27,10 @@ import {
   ListBox,
   Modal,
   ResourceGrid,
+  ResourceGridSkeleton,
   ResourceList,
   SearchField,
   Select,
-  Spinner,
   useOverlayState,
 } from '@/components/ui';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -281,12 +281,7 @@ export default function OrgsPage() {
         errorTitle="Organization loading failed"
         isEmpty={orgs.length === 0}
         loading={loading}
-        loadingFallback={
-          <div className="flex h-48 items-center justify-center" role="status">
-            <Spinner />
-            <span className="sr-only">Loading organizations</span>
-          </div>
-        }
+        loadingFallback={<ResourceGridSkeleton count={2} label="Loading organizations" />}
         retry={() => void load()}
       >
         <div className="space-y-4">

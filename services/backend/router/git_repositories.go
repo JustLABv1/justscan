@@ -32,6 +32,7 @@ func GitRepositories(router *gin.RouterGroup, db *bun.DB) {
 		r.DELETE("/:id/image-registry-override-rules/:ruleId", gitrepositories.DeleteImageRegistryOverrideRule(db))
 		r.POST("/:id/discover", gitrepositories.Discover(db))
 		r.GET("/:id/runs/:runId", gitrepositories.GetRun(db))
+		r.GET("/:id/runs/:runId/discovery-changes", gitrepositories.GetDiscoveryChanges(db))
 		r.GET("/:id/runs/:runId/candidates", gitrepositories.ListCandidates(db))
 		r.GET("/:id/discovery-rules", gitrepositories.ListRules(db))
 		r.POST("/:id/discovery-rules", gitrepositories.CreateRule(db))

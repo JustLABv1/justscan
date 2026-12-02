@@ -286,7 +286,7 @@ export function OverviewTab() {
       <StatStrip>
         <StatStripItem
           label="Scans"
-          value={dashboard.total_scans.toLocaleString()}
+          value={dashboard.total_scans}
           hint={
             activeScans > 0
               ? `${activeScans.toLocaleString()} in progress · ${dashboard.queues.pending.toLocaleString()} queued`

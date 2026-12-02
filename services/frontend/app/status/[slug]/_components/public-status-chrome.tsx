@@ -94,7 +94,7 @@ export function StatusMetrics({
         <StatStripItem
           key={metric.key}
           label={metric.label}
-          value={metric.value.toLocaleString()}
+          value={metric.value}
           tone={metric.value > 0 ? metric.color : undefined}
           selected={selectedKey === metric.key}
           onPress={

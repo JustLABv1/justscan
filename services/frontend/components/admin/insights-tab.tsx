@@ -100,7 +100,7 @@ function UsageStrip({
   if (!stats) return null;
   return (
     <StatStrip className="lg:grid-cols-4">
-      <StatStripItem label={noun} value={stats.total_requests.toLocaleString()} />
+      <StatStripItem label={noun} value={stats.total_requests} />
       <StatStripItem
         label="Error rate"
         value={errorRate(stats.error_requests, stats.total_requests)}

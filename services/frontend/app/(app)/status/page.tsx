@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/form-styles';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
+import { SurfaceIcon } from '@/components/ui/surface-icon';
 import { useOrgDirectory } from '@/hooks/use-org-name-map';
 import { useWorkScope } from '@/hooks/use-work-scope';
 import {
@@ -65,7 +66,8 @@ import {
   DetailSheet,
   SearchField,
   Select,
-  ResourceList,
+  ResourceGrid,
+  ResourceGridSkeleton,
   Spinner,
   TextArea,
   useOverlayState,
@@ -784,10 +786,7 @@ export default function StatusPagesPage() {
       ) : null}
 
       {loading ? (
-        <div className="flex justify-center py-16" role="status">
-          <Spinner size="lg" />
-          <span className="sr-only">Loading status pages</span>
-        </div>
+        <ResourceGridSkeleton count={2} label="Loading status pages" />
       ) : pages.length === 0 ? (
         error ? null : (
           <EmptyState
@@ -799,6 +798,7 @@ export default function StatusPagesPage() {
             description="Create one to publish current image-tag health for a curated or global set of workloads."
             icon={<EyeIcon size={28} />}
             title="No status pages yet"
+            steps={['Choose tags or images to include', 'Pick who can see it', 'Share the link']}
           />
         )
       ) : (
@@ -851,28 +851,69 @@ export default function StatusPagesPage() {
               </Button>
             </div>
           ) : (
-            <ResourceList aria-label="Status pages">
+            <ResourceGrid aria-label="Status pages">
               {filteredPages.map((page) => {
                 const path = `/status/${page.slug}`;
                 return (
-                  <ResourceList.Item
+                  <ResourceGrid.Card
                     key={page.id}
+                    media={
+                      <SurfaceIcon
+                        icon={<EyeIcon size={18} />}
+                        size="md"
+                        tone={
+                          page.visibility === 'public'
+                            ? 'success'
+                            : page.visibility === 'authenticated'
+                              ? 'accent'
+                              : 'default'
+                        }
+                      />
+                    }
                     title={page.name}
-                    description={page.description || describeScope(page)}
-                    meta={
-                      <>
-                        <StatusTag tone={toneFromChipColor(visibilityTone(page.visibility))}>
-                          {labelFor(VISIBILITY_LABELS, page.visibility)}
-                        </StatusTag>
-                        <OwnershipBadge
-                          ownerType={page.owner_type}
-                          ownerOrgId={page.owner_org_id}
-                          orgNamesById={orgNamesById}
-                        />
-                      </>
+                    description={
+                      <span title={`${origin}${path}`} className="font-mono text-xs">
+                        {origin ? `${origin.replace(/^https?:\/\//, '')}${path}` : path}
+                      </span>
                     }
                     actions={
+                      canManageStatusPage(page) ? (
+                        <RowActionsMenu
+                          label={`Open actions menu for ${page.name}`}
+                          items={[
+                            {
+                              id: 'share',
+                              label: 'Manage access',
+                              icon: <Shield01Icon size={15} />,
+                              onAction: () => openShareModal(page),
+                            },
+                            {
+                              id: 'edit',
+                              label: 'Edit status page',
+                              icon: <PencilEdit01Icon size={15} />,
+                              onAction: () => openEdit(page),
+                            },
+                            {
+                              id: 'delete',
+                              label: 'Delete status page',
+                              icon: <Delete01Icon size={15} />,
+                              variant: 'danger' as const,
+                              onAction: () => {
+                                void handleDelete(page.id);
+                              },
+                            },
+                          ]}
+                        />
+                      ) : undefined
+                    }
+                    footer={
                       <>
+                        <span className="min-w-0 truncate">
+                          {describeScope(page)} ·{' '}
+                          <span title={fullDate(page.updated_at)}>
+                            Updated {timeAgo(page.updated_at)}
+                          </span>
+                        </span>
                         <a
                           href={path}
                           target="_blank"
@@ -881,51 +922,26 @@ export default function StatusPagesPage() {
                         >
                           Open page
                         </a>
-                        {canManageStatusPage(page) ? (
-                          <RowActionsMenu
-                            label={`Open actions menu for ${page.name}`}
-                            items={[
-                              {
-                                id: 'share',
-                                label: 'Manage access',
-                                icon: <Shield01Icon size={15} />,
-                                onAction: () => openShareModal(page),
-                              },
-                              {
-                                id: 'edit',
-                                label: 'Edit status page',
-                                icon: <PencilEdit01Icon size={15} />,
-                                onAction: () => openEdit(page),
-                              },
-                              {
-                                id: 'delete',
-                                label: 'Delete status page',
-                                icon: <Delete01Icon size={15} />,
-                                variant: 'danger' as const,
-                                onAction: () => {
-                                  void handleDelete(page.id);
-                                },
-                              },
-                            ]}
-                          />
-                        ) : null}
                       </>
                     }
                   >
-                    <p className="truncate text-xs text-muted-foreground">
-                      {page.description ? `${describeScope(page)} · ` : ''}
-                      <span title={fullDate(page.updated_at)}>
-                        Updated {timeAgo(page.updated_at)}
-                      </span>
-                      {' · '}
-                      <span title={`${origin}${path}`}>
-                        {origin ? `${origin.replace(/^https?:\/\//, '')}${path}` : path}
-                      </span>
-                    </p>
-                  </ResourceList.Item>
+                    <StatusTag tone={toneFromChipColor(visibilityTone(page.visibility))}>
+                      {labelFor(VISIBILITY_LABELS, page.visibility)}
+                    </StatusTag>
+                    <OwnershipBadge
+                      ownerType={page.owner_type}
+                      ownerOrgId={page.owner_org_id}
+                      orgNamesById={orgNamesById}
+                    />
+                    {page.description ? (
+                      <p className="w-full truncate text-xs text-muted-foreground">
+                        {page.description}
+                      </p>
+                    ) : null}
+                  </ResourceGrid.Card>
                 );
               })}
-            </ResourceList>
+            </ResourceGrid>
           )}
         </div>
       )}
@@ -1544,13 +1560,18 @@ export default function StatusPagesPage() {
                             </p>
 
                             {invalidImagePatterns.length > 0 && (
-                              <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-xs text-destructive">
-                                {invalidImagePatterns.map((pattern) => (
-                                  <p key={pattern.pattern} className="font-mono break-all">
+                              <StatusAlert
+                                status="danger"
+                                title="Some patterns are not valid"
+                                description={invalidImagePatterns.map((pattern) => (
+                                  <span
+                                    key={pattern.pattern}
+                                    className="block font-mono text-xs break-all"
+                                  >
                                     {pattern.pattern}: {pattern.error}
-                                  </p>
+                                  </span>
                                 ))}
-                              </div>
+                              />
                             )}
 
                             <Card>

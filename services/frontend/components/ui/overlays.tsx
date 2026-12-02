@@ -1,9 +1,10 @@
 'use client';
 
 import * as React from 'react';
+import { Tooltip as PanelTooltip } from '@/components/panelui/tooltip';
 import * as Aria from 'react-aria-components';
 import { X } from 'lucide-react';
-import { Tooltip as TooltipPrimitive, Popover as PopoverPrimitive } from 'radix-ui';
+import { Popover as PopoverPrimitive } from 'radix-ui';
 import {
   Dialog as PanelDialog,
   DialogHeader,
@@ -323,6 +324,11 @@ export const DetailSheet = Object.assign(
 );
 export const Drawer = DetailSheet;
 export { AlertDialog } from './alert-dialog';
+/**
+ * PanelUI's Tooltip under the app's call shape. Each tooltip carries its own
+ * provider so `delay` keeps working per call site; the trigger stays a span
+ * so it can wrap a button without nesting one in another.
+ */
 export const Tooltip = Object.assign(
   function Tooltip({
     children,
@@ -334,29 +340,31 @@ export const Tooltip = Object.assign(
     isDisabled?: boolean;
   }) {
     return (
-      <>
-        <TooltipPrimitive.Provider delayDuration={delay}>
-          <TooltipPrimitive.Root open={isDisabled ? false : undefined}>
-            {children}
-          </TooltipPrimitive.Root>
-        </TooltipPrimitive.Provider>
-      </>
+      <PanelTooltip.Provider delay={delay}>
+        <PanelTooltip disabled={isDisabled}>{children}</PanelTooltip>
+      </PanelTooltip.Provider>
     );
   },
   {
-    Trigger: function Trigger({ children, ...props }: React.ComponentProps<'span'>) {
+    Trigger: function Trigger({ children, className, ...props }: React.ComponentProps<'span'>) {
       return (
-        <TooltipPrimitive.Trigger asChild>
-          <span tabIndex={React.isValidElement(children) ? undefined : 0} {...props}>
-            {children}
-          </span>
-        </TooltipPrimitive.Trigger>
+        <PanelTooltip.Trigger
+          render={
+            <span
+              tabIndex={React.isValidElement(children) ? undefined : 0}
+              className={className}
+              {...props}
+            />
+          }
+        >
+          {children}
+        </PanelTooltip.Trigger>
       );
     },
     Content: ({
       className,
       placement = 'top',
-      showArrow,
+      showArrow = false,
       children,
     }: {
       className?: string;
@@ -364,23 +372,19 @@ export const Tooltip = Object.assign(
       showArrow?: boolean;
       children?: React.ReactNode;
     }) => (
-      <TooltipPrimitive.Portal>
-        <TooltipPrimitive.Content
-          side={placement.split(' ')[0] as 'top' | 'bottom' | 'left' | 'right'}
-          sideOffset={5}
-          className={cn(
-            'z-50 max-w-xs rounded-md bg-foreground px-3 py-1.5 text-xs text-background shadow-md',
-            className
-          )}
-        >
-          {children}
-          {showArrow && <TooltipPrimitive.Arrow className="fill-foreground" />}
-        </TooltipPrimitive.Content>
-      </TooltipPrimitive.Portal>
+      <PanelTooltip.Content
+        side={placement.split(' ')[0] as 'top' | 'bottom' | 'left' | 'right'}
+        arrow={showArrow}
+        className={className}
+      >
+        {children}
+      </PanelTooltip.Content>
     ),
-    Arrow: TooltipPrimitive.Arrow,
+    /** PanelUI draws the arrow itself when `showArrow` is set; kept so old markup still compiles. */
+    Arrow: (_props: { className?: string }) => null,
   }
 );
+
 export const Popover = Object.assign(PopoverPrimitive.Root, {
   Trigger: ({ children }: { children: React.ReactElement }) => (
     <PopoverPrimitive.Trigger asChild>{children}</PopoverPrimitive.Trigger>

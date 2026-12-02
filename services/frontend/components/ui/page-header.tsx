@@ -1,9 +1,9 @@
 'use client';
 
 import { createPortal } from 'react-dom';
-import { usePageHeaderSlots } from './page-header-slots';
+import { SectionIconContext, usePageHeaderSlots } from './page-header-slots';
 import { Breadcrumbs, Typography } from '@/components/ui';
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 
 import { SurfaceIcon } from '@/components/ui/surface-icon';
 
@@ -23,9 +23,22 @@ export interface PageTitleProps {
   breadcrumbs?: BreadcrumbItem[];
 }
 
-function ShellPageTitle({ title, status, meta, actions, breadcrumbs }: PageTitleProps) {
+function ShellPageTitle({
+  title,
+  status,
+  icon,
+  description,
+  meta,
+  actions,
+  breadcrumbs,
+}: PageTitleProps) {
   const slots = usePageHeaderSlots();
+  const sectionIcon = useContext(SectionIconContext);
   if (!slots) return null;
+  // Detail pages (with a breadcrumb trail) build their own hero; overview
+  // pages get a visible heading with the section mark and a one-line summary.
+  const detailPage = Boolean(breadcrumbs && breadcrumbs.length > 1);
+  const mark = icon ?? sectionIcon;
   return (
     <>
       {slots.heading
@@ -52,10 +65,25 @@ function ShellPageTitle({ title, status, meta, actions, breadcrumbs }: PageTitle
           )
         : null}
       {slots.actions && actions ? createPortal(actions, slots.actions) : null}
-      <h1 className="sr-only">{title}</h1>
-      {status || meta ? (
+      {detailPage ? (
+        <h1 className="sr-only">{title}</h1>
+      ) : (
+        <header className="flex min-w-0 items-start gap-3">
+          {mark ? <SurfaceIcon icon={mark} size="md" tone="accent" /> : null}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+              {status}
+            </div>
+            {description ? (
+              <p className="mt-0.5 max-w-3xl text-sm text-muted-foreground">{description}</p>
+            ) : null}
+          </div>
+        </header>
+      )}
+      {(detailPage && status) || meta ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {status}
+          {detailPage ? status : null}
           {meta}
         </div>
       ) : null}
@@ -73,7 +101,8 @@ export function PageTitle({
   breadcrumbs,
 }: PageTitleProps) {
   const slots = usePageHeaderSlots();
-  if (slots) return <ShellPageTitle {...{ title, status, meta, actions, breadcrumbs }} />;
+  if (slots)
+    return <ShellPageTitle {...{ title, status, icon, description, meta, actions, breadcrumbs }} />;
   return (
     <header
       id="tour-page-header"
@@ -118,8 +147,8 @@ export function PageTitle({
 }
 
 const PAGE_WIDTHS = {
-  /** Data-heavy pages (dashboards, findings, logs). */
-  full: 'max-w-[1600px]',
+  /** Data-heavy pages (dashboards, findings, logs): use the whole inset. */
+  full: 'max-w-none',
   /** Most list and detail pages. */
   default: 'max-w-screen-xl',
   /** Forms, settings, and single-column flows. */

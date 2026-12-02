@@ -218,21 +218,45 @@ export function SevCount({
   );
 }
 
+const SEVERITY_BAR_COLORS = {
+  critical: 'bg-severity-critical',
+  high: 'bg-severity-high',
+  medium: 'bg-severity-medium',
+  low: 'bg-severity-low',
+  unknown: 'bg-muted-foreground/40',
+} as const;
+
+const SEVERITY_TEXT_COLORS = {
+  critical: 'text-severity-critical',
+  high: 'text-severity-high',
+  medium: 'text-severity-medium',
+  low: 'text-muted-foreground',
+  unknown: 'text-muted-foreground',
+} as const;
+
+const SEVERITY_BAR_LABELS = { ...SEVERITY_LEVEL_LABELS, unknown: 'Unknown' } as const;
+
 /**
- * Severity counts for one scan or image: only the non-zero levels, labelled,
- * or a short muted text when there is nothing to count.
+ * Severity mix for one scan or image as a stacked bar: the worst level and its
+ * count lead, the bar shows the proportions, the total closes. Each segment
+ * grows with its count but keeps a minimum width, so a single critical stays
+ * visible next to hundreds of lows. The exact breakdown is in the title and
+ * the accessible label.
  */
 export function SeverityCounts({
   critical,
   high,
   medium,
   low,
+  unknown = 0,
   emptyLabel = 'No findings',
 }: {
   critical: number;
   high: number;
   medium: number;
   low: number;
+  /** Findings without a severity rating; counted in the total, drawn last. */
+  unknown?: number;
   emptyLabel?: string;
 }) {
   const levels = (
@@ -241,16 +265,48 @@ export function SeverityCounts({
       ['high', high],
       ['medium', medium],
       ['low', low],
+      ['unknown', unknown],
     ] as const
   ).filter(([, count]) => count > 0);
   if (levels.length === 0) {
     return <span className="text-xs text-muted-foreground">{emptyLabel}</span>;
   }
+  const [worstLevel, worstCount] = levels[0];
+  const total = levels.reduce((sum, [, count]) => sum + count, 0);
+  const breakdown = levels
+    .map(
+      ([level, count]) => `${count.toLocaleString()} ${SEVERITY_BAR_LABELS[level].toLowerCase()}`
+    )
+    .join(' · ');
+
   return (
-    <div className="flex flex-wrap gap-1">
-      {levels.map(([level, count]) => (
-        <SevCount key={level} count={count} level={level} labeled />
-      ))}
+    <div
+      role="img"
+      aria-label={`Findings: ${breakdown}`}
+      title={breakdown}
+      className="flex min-w-0 items-center gap-2 text-xs"
+    >
+      <span className={cn('shrink-0 font-semibold tabular-nums', SEVERITY_TEXT_COLORS[worstLevel])}>
+        {worstCount.toLocaleString()} {SEVERITY_BAR_LABELS[worstLevel]}
+      </span>
+      <span
+        aria-hidden
+        className="flex h-1.5 w-20 min-w-12 shrink overflow-hidden rounded-full bg-muted"
+      >
+        {levels.map(([level, count]) => (
+          <span
+            key={level}
+            className={cn(
+              'h-full min-w-1 border-r border-card last:border-r-0',
+              SEVERITY_BAR_COLORS[level]
+            )}
+            style={{ flexGrow: count, flexBasis: 0 }}
+          />
+        ))}
+      </span>
+      <span className="shrink-0 tabular-nums text-muted-foreground">
+        {total.toLocaleString()} total
+      </span>
     </div>
   );
 }

@@ -6,15 +6,7 @@ import { changePassword, getUserDetails, setUser, updateUserDetails, User } from
 import { Avatar, Button, Card } from '@/components/ui';
 import { PencilEdit02Icon } from 'hugeicons-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
-
-function splitName(value: string) {
-  const cleaned = value.trim();
-  if (!cleaned) return { firstName: '', lastName: '' };
-  const parts = cleaned.split(/\s+/);
-  if (parts.length === 1) return { firstName: parts[0], lastName: '' };
-  return { firstName: parts[0], lastName: parts.slice(1).join(' ') };
-}
+import { useEffect, useState } from 'react';
 
 function InlineAlert({ message, type }: { message: string; type: 'success' | 'error' }) {
   return <StatusAlert status={type === 'success' ? 'success' : 'danger'} description={message} />;
@@ -93,10 +85,6 @@ export default function ProfilePage() {
       .catch(() => router.replace('/login'));
   }, [router]);
 
-  const nameParts = useMemo(
-    () => splitName(username || user?.username || ''),
-    [user?.username, username]
-  );
   const roleLabel = user?.role
     ? `${user.role[0].toUpperCase()}${user.role.slice(1)}`
     : 'Team Member';
@@ -171,11 +159,7 @@ export default function ProfilePage() {
         <Card.Content className="p-4 sm:p-5">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <Avatar size="lg" className="h-14 w-14">
-                <Avatar.Fallback>
-                  {(user?.username ?? user?.email ?? 'U')[0]?.toUpperCase() ?? 'U'}
-                </Avatar.Fallback>
-              </Avatar>
+              <Avatar size="lg" name={user?.username ?? user?.email ?? 'Account'} />
               <div>
                 <p className="text-base font-semibold text-foreground">
                   {username || email || 'Account user'}
@@ -184,15 +168,6 @@ export default function ProfilePage() {
                 <p className="text-xs text-muted-foreground">Personal workspace</p>
               </div>
             </div>
-            <Button
-              type="button"
-              variant="tertiary"
-
-              onPress={() => setProfileEditing(true)}
-            >
-              <PencilEdit02Icon size={13} />
-              Edit
-            </Button>
           </div>
         </Card.Content>
       </Card>
@@ -237,10 +212,10 @@ export default function ProfilePage() {
             </form>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <FieldDisplay label="First Name" value={nameParts.firstName} />
-              <FieldDisplay label="Last Name" value={nameParts.lastName} />
+              <FieldDisplay label="Username" value={username} />
               <FieldDisplay label="Email address" value={email} />
-              <FieldDisplay label="Bio" value={roleLabel} />
+              <FieldDisplay label="Role" value={roleLabel} />
+              <FieldDisplay label="Sign-in" value={isOIDCUser ? 'Single sign-on' : 'Password'} />
             </div>
           )}
         </Card.Content>

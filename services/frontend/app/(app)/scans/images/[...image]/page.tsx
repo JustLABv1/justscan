@@ -1,4 +1,6 @@
 'use client';
+
+import { StatusAlert } from '@/components/ui/form-alert';
 import { AlertDialog } from '@/components/ui/alert-dialog';
 
 import { StatStrip, StatStripItem } from '@/components/ui/stat-strip';
@@ -710,9 +712,7 @@ export default function ImageScansPage() {
           </Disclosure.Content>
         </Disclosure>
       </Card>
-      {error ? (
-        <Card className="border-destructive/40 p-4 text-sm text-destructive">{error}</Card>
-      ) : null}
+      {error ? <StatusAlert status="danger" description={error} /> : null}
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
           <div>

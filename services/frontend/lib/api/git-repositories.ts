@@ -4,6 +4,7 @@ import type {
   GitDiscoveredImage,
   GitRepository,
   GitRepositoryDiscoveryRule,
+  GitRepositoryDiscoveryChanges,
   GitRepositoryHelmSource,
   GitRepositoryHelmSourceInput,
   GitRepositoryImageExclusion,
@@ -120,6 +121,11 @@ export const getGitRepositoryRun = (id: string, runId: string) =>
   req<{ run: GitRepositoryRun; images: GitRepositoryRunImage[] }>(
     'GET',
     `/api/v1/git-repositories/${id}/runs/${runId}`
+  );
+export const getGitRepositoryDiscoveryChanges = (id: string, runId: string) =>
+  req<GitRepositoryDiscoveryChanges>(
+    'GET',
+    `/api/v1/git-repositories/${id}/runs/${runId}/discovery-changes`
   );
 export const listGitRepositoryCandidates = (id: string, runId: string) =>
   req<{ data: GitRepositoryRunCandidate[] }>(

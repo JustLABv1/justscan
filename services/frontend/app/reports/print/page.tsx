@@ -703,16 +703,12 @@ function ReportFilterControls({
                 isSelected={f[key] as boolean}
                 onChange={(value) => onChange({ ...f, [key]: value })}
               >
-                {({ isSelected }) => (
-                  <>
-                    <Switch.Control className={`shrink-0 ${isSelected ? 'bg-info' : 'bg-muted'}`}>
-                      <Switch.Thumb className="bg-white" />
-                    </Switch.Control>
-                    <Switch.Content className="min-w-0">
-                      <Label className="block text-xs leading-4 text-foreground">{label}</Label>
-                    </Switch.Content>
-                  </>
-                )}
+                <Switch.Control className="shrink-0">
+                  <Switch.Thumb />
+                </Switch.Control>
+                <Switch.Content className="min-w-0">
+                  <span className="block text-xs leading-4 text-foreground">{label}</span>
+                </Switch.Content>
               </Switch>
             ))}
           </div>

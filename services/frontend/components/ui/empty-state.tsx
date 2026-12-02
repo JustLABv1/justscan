@@ -14,6 +14,8 @@ interface EmptyStateProps {
     label: string;
     onClick: () => void;
   };
+  /** Two or three short "how to get started" steps, shown as a numbered path. */
+  steps?: string[];
 }
 
 export function EmptyState({
@@ -23,6 +25,7 @@ export function EmptyState({
   tone = 'accent',
   eyebrow,
   action,
+  steps,
 }: EmptyStateProps) {
   return (
     <Card className="surface-card rounded-xl border border-border">
@@ -41,6 +44,21 @@ export function EmptyState({
             {description}
           </p>
         </div>
+        {steps && steps.length > 0 ? (
+          <ol className="flex flex-col gap-2 text-left text-sm sm:flex-row sm:gap-6">
+            {steps.map((step, index) => (
+              <li key={step} className="flex items-center gap-2 text-muted-foreground">
+                <span
+                  aria-hidden
+                  className="flex size-6 shrink-0 items-center justify-center rounded-full bg-brand/15 text-xs font-semibold text-brand"
+                >
+                  {index + 1}
+                </span>
+                {step}
+              </li>
+            ))}
+          </ol>
+        ) : null}
         {action ? (
           <Button className="mt-1" onPress={action.onClick} variant="secondary">
             {action.label}

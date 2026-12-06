@@ -65,7 +65,7 @@ RUN CGO_ENABLED=0 go build -mod=mod -trimpath -ldflags="-s -w" -o /out/helm helm
 
 # Stage 4: Create the final image
 # Copy only Node into the runtime so npm, Yarn, and headers add no layers.
-FROM alpine:3.24 AS runner
+FROM alpine:3.25 AS runner
 COPY --from=frontend-builder /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 

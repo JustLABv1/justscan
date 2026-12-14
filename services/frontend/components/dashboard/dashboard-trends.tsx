@@ -4,8 +4,6 @@ import { useId, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ScanLine, ShieldAlert, ChevronRight } from 'lucide-react';
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -285,11 +283,11 @@ function ScanOutcomePlot({
       }
     />
   ) : loading ? (
-    <div className="flex h-72 items-center justify-center text-sm text-muted-foreground">
+    <div className="flex h-44 items-center justify-center text-sm text-muted-foreground">
       Updating scan outcomes…
     </div>
   ) : totalScans === 0 ? (
-    <div className="flex h-72 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 text-center">
+    <div className="flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 text-center">
       <ScanLine className="size-7 text-muted-foreground" />
       <p className="text-sm font-medium">No scan activity in this window</p>
       <p className="max-w-sm px-4 text-xs text-muted-foreground">
@@ -297,7 +295,7 @@ function ScanOutcomePlot({
       </p>
     </div>
   ) : (
-    <div className="h-[300px] w-full text-xs text-muted-foreground">
+    <div className="h-44 w-full text-xs text-muted-foreground">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
           accessibilityLayer
@@ -374,11 +372,11 @@ function ScanOutcomePlot({
 }
 
 const STACK = [
-  { key: 'unknown' as const, label: 'Unknown', color: 'var(--muted-foreground)', opacity: 0.72 },
-  { key: 'low' as const, label: 'Low', color: 'var(--color-blue-500)', opacity: 0.82 },
-  { key: 'medium' as const, label: 'Medium', color: 'var(--warning)', opacity: 0.85 },
-  { key: 'high' as const, label: 'High', color: 'var(--color-orange-500)', opacity: 0.88 },
-  { key: 'critical' as const, label: 'Critical', color: 'var(--destructive)', opacity: 0.92 },
+  { key: 'unknown' as const, label: 'Unknown', color: 'var(--muted-foreground)' },
+  { key: 'low' as const, label: 'Low', color: 'var(--severity-low)' },
+  { key: 'medium' as const, label: 'Medium', color: 'var(--severity-medium)' },
+  { key: 'high' as const, label: 'High', color: 'var(--severity-high)' },
+  { key: 'critical' as const, label: 'Critical', color: 'var(--severity-critical)' },
 ];
 const VULNERABILITY_TREND_PERIODS = [7, 14, 30] as const;
 
@@ -518,20 +516,16 @@ export function VulnTrendChart({
           total: null,
         }
   );
-  const latestSample = [...data].sort((left, right) => right.date.localeCompare(left.date))[0];
-  const latestActivePoint = latestSample
-    ? { ...latestSample, total: sumAvgFindings(latestSample) }
-    : null;
   const peakAverage = Math.max(...data.map((point) => sumAvgFindings(point)), 0);
   const ticks = niceTicks(peakAverage);
 
   return (
     <DashboardChartPanel
-      title="Risk trend"
-      description="Average findings per finalized scan, by severity"
+      title="Vulnerability trend"
+      description="Daily average per finalized scan"
       actions={
         <ChartRangeSelect
-          label="Risk trend time range"
+          label="Vulnerability trend time range"
           value={String(period)}
           onChange={(value) => onPeriod(Number(value))}
           options={VULNERABILITY_TREND_PERIODS.map((days) => ({
@@ -539,27 +533,6 @@ export function VulnTrendChart({
             label: `Last ${days} days`,
           }))}
         />
-      }
-      summary={
-        <>
-          <ChartSummary
-            label="Latest daily average"
-            value={error || !latestActivePoint ? '—' : latestActivePoint.total.toLocaleString()}
-            detail={
-              latestActivePoint ? formatChartDate(latestActivePoint.date) : 'No finalized evidence'
-            }
-          />
-          <ChartSummary
-            label="Peak daily average"
-            value={error || !hasData ? '—' : peakAverage.toLocaleString()}
-            detail="Within this window"
-          />
-          <ChartSummary
-            label="Days with evidence"
-            value={error ? '—' : data.length}
-            detail={`Last ${period} days`}
-          />
-        </>
       }
       footer={
         <div className="flex flex-wrap gap-x-4 gap-y-2">
@@ -575,7 +548,7 @@ export function VulnTrendChart({
       {error ? (
         <StatusAlert
           status="danger"
-          title="Risk trend unavailable"
+          title="Vulnerability trend unavailable"
           description={error}
           action={
             onRetry ? (
@@ -586,17 +559,18 @@ export function VulnTrendChart({
           }
         />
       ) : !hasData ? (
-        <div className="flex h-72 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 text-center">
+        <div className="flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 text-center">
           <ShieldAlert className="size-7 text-muted-foreground" />
           <p className="text-sm font-medium">No finalized evidence in this window</p>
           <p className="max-w-sm px-4 text-xs text-muted-foreground">
-            Risk trends appear after scans finish. Choose a wider period to look further back.
+            Vulnerability trends appear after scans finish. Choose a wider period to look further
+            back.
           </p>
         </div>
       ) : (
-        <div className="h-[300px] w-full text-xs">
+        <div className="h-44 w-full text-xs">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart
+            <BarChart
               accessibilityLayer
               data={chartData}
               margin={{ top: 12, right: 4, left: -12, bottom: 0 }}
@@ -620,28 +594,23 @@ export function VulnTrendChart({
                 tickFormatter={(value) => fmtTick(Number(value))}
               />
               <ChartTooltip
-                cursor={{ stroke: 'var(--ring)', strokeDasharray: '3 3' }}
+                cursor={{ fill: 'var(--muted)', opacity: 0.4 }}
                 content={(props) => (
                   <DashboardChartTooltip {...props} formatLabel={formatChartDate} />
                 )}
               />
               {series.map((item) => (
-                <Area
+                <Bar
                   key={item.key}
                   name={item.label}
                   dataKey={item.key}
                   stackId="severity"
-                  type="linear"
-                  stroke={item.color}
                   fill={item.color}
-                  fillOpacity={0.12}
-                  strokeWidth={2}
-                  dot={false}
-                  activeDot={{ r: 3, stroke: 'var(--background)', strokeWidth: 2 }}
+                  maxBarSize={32}
                   isAnimationActive={false}
                 />
               ))}
-            </AreaChart>
+            </BarChart>
           </ResponsiveContainer>
         </div>
       )}

@@ -48,21 +48,13 @@ import {
   Skeleton,
   Spinner,
 } from '@/components/ui';
-import {
-  ArrowLeft01Icon,
-  CheckmarkCircle02Icon,
-  Clock01Icon,
-  Delete01Icon,
-  GitCompareIcon,
-  Shield01Icon,
-  UnhappyIcon,
-} from 'hugeicons-react';
+import { Delete01Icon, ArrowLeft01Icon } from 'hugeicons-react';
+import { RowActionsMenu } from '@/components/ui/row-actions-menu';
+import { splitImageRef } from '@/lib/labels';
 import { useParams, useRouter } from 'next/navigation';
 import { useConditionalInterval } from '@/hooks/use-conditional-interval';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fullDate } from '@/lib/time';
-
-type MetricTone = 'neutral' | 'danger' | 'success';
 
 type PendingDelete =
   { kind: 'image' } | { kind: 'tag'; artifact: ArtifactSummary } | { kind: 'scan'; scan: Scan };
@@ -124,22 +116,6 @@ function artifactKey(imageName: string, imageTag: string) {
   return JSON.stringify([imageName, imageTag]);
 }
 
-function Metric({
-  label,
-  value,
-  description,
-  icon,
-  tone = 'neutral',
-}: {
-  label: string;
-  value: string | number;
-  description?: string;
-  icon: ReactNode;
-  tone?: MetricTone;
-}) {
-  return <StatStripItem hint={description} label={label} tone={tone} value={value} />;
-}
-
 export default function ImageScansPage() {
   const params = useParams<{ image?: string[] }>();
   const router = useRouter();
@@ -158,8 +134,6 @@ export default function ImageScansPage() {
   const [critical, setCritical] = useState<'' | 'yes' | 'no'>('');
   const [policy, setPolicy] = useState<'' | 'fail'>('');
   const [range, setRange] = useState<'' | RecentActivityRange>('');
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [selectedScans, setSelectedScans] = useState<Set<string>>(new Set());
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [queuedDeletions, setQueuedDeletions] = useState<Map<string, QueuedDeletion>>(
@@ -169,7 +143,7 @@ export default function ImageScansPage() {
   const [pollTick, setPollTick] = useState(0);
   const toast = useToast();
   const bounds = useMemo(() => (range ? getRecentActivityBounds(range) : null), [range]);
-  const filterCount = [policy, range].filter(Boolean).length;
+  const filterCount = [status, critical, policy, range].filter(Boolean).length;
   const hasFilters = Boolean(query || status || critical || policy || range);
   const artifactTotalPages = Math.max(1, Math.ceil(total / ARTIFACT_PAGE_SIZE));
   const pendingScanCount = pendingDeleteScanCount(pendingDelete, stats?.total_scans);
@@ -357,11 +331,6 @@ export default function ImageScansPage() {
         await deleteScan(pendingDelete.scan.id);
         toast.success('Deleted scan history item');
         setPendingDelete(null);
-        setSelectedScans((current) => {
-          const next = new Set(current);
-          next.delete(pendingDelete.scan.id);
-          return next;
-        });
         setRefreshKey((current) => current + 1);
         return;
       }
@@ -387,8 +356,7 @@ export default function ImageScansPage() {
         return next;
       });
       setPendingDelete(null);
-      setSelectedScans(new Set());
-      setExpanded(new Set());
+
       toast.success(
         deleteTarget.kind === 'image' ? 'Image deletion queued' : 'Tag history deletion queued',
         {
@@ -410,12 +378,13 @@ export default function ImageScansPage() {
       </PageContainer>
     );
 
+  const { name, host } = splitImageRef(imageName);
+  const showPolicy = stats?.policy_available && stats.policy_evaluated_scans > 0;
   return (
     <PageContainer>
       <PageTitle
         title={imageName}
-        icon={<Shield01Icon size={18} />}
-        description="Tag-level scan history and health for this image. Statistics cover all visible history."
+
         breadcrumbs={[{ label: 'Scans', href: '/scans' }, { label: imageName }]}
         actions={
           <>
@@ -423,14 +392,19 @@ export default function ImageScansPage() {
               <ArrowLeft01Icon size={16} />
               All images
             </Button>
-            <Button
-              isDisabled={queuedImageDeletion}
-              onPress={() => setPendingDelete({ kind: 'image' })}
-              variant="danger"
-            >
-              <Delete01Icon size={16} />
-              {queuedImageDeletion ? 'Deletion queued' : 'Delete image'}
-            </Button>
+            <RowActionsMenu
+              label="Image actions"
+              items={[
+                {
+                  id: 'delete',
+                  label: queuedImageDeletion ? 'Deletion queued' : 'Delete image',
+                  icon: <Delete01Icon size={16} />,
+                  variant: 'danger',
+                  disabled: queuedImageDeletion,
+                  onAction: () => setPendingDelete({ kind: 'image' }),
+                },
+              ]}
+            />
           </>
         }
       />
@@ -538,235 +512,183 @@ export default function ImageScansPage() {
           </Alert.Content>
         </Alert>
       ) : null}
+      <header className="min-w-0">
+        <h2 className="break-all text-xl font-semibold tracking-tight">{name}</h2>
+        {host && <p className="break-all text-sm text-muted-foreground">{host}</p>}
+      </header>
       {statsLoading ? (
-        <StatStrip>
-          {Array.from({ length: 4 }, (_, index) => (
-            <Card key={index} className="p-3">
-              <Skeleton className="h-10 rounded-lg" />
-            </Card>
-          ))}
-        </StatStrip>
+        <Skeleton className="h-20 rounded-xl" />
       ) : stats ? (
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          <Metric label="Total scans" value={stats.total_scans} icon={<Shield01Icon size={17} />} />
-          <Metric
-            label="Completed"
-            value={stats.completed_scans}
-            icon={<CheckmarkCircle02Icon size={17} />}
-            tone="success"
-          />
-          <Metric
-            label="Failed executions"
+        <StatStrip
+          className={showPolicy ? 'md:grid-cols-3 lg:grid-cols-6' : 'md:grid-cols-4 lg:grid-cols-4'}
+        >
+          <StatStripItem label="Total scans" value={stats.total_scans} />
+          <StatStripItem label="Completed" value={stats.completed_scans} tone="success" />
+          <StatStripItem
+            label="Failed"
             value={stats.failed_scans}
-            icon={<UnhappyIcon size={17} />}
-            tone={stats.failed_scans > 0 ? 'danger' : 'neutral'}
+            tone={stats.failed_scans ? 'danger' : 'neutral'}
           />
-          {stats.policy_available && stats.policy_evaluated_scans > 0 ? (
+          <StatStripItem label="Avg. duration" value={formatDuration(stats.average_duration_ms)} />
+          {showPolicy && (
             <>
-              <Metric
+              <StatStripItem
                 label="Policy passed"
                 value={stats.policy_passed_scans}
-                description={`${stats.policy_evaluated_scans} evaluated`}
-                icon={<CheckmarkCircle02Icon size={17} />}
                 tone="success"
               />
-              <Metric
+              <StatStripItem
                 label="Policy failed"
                 value={stats.policy_failed_scans}
-                description={`${stats.policy_evaluated_scans} evaluated`}
-                icon={<Shield01Icon size={17} />}
-                tone={stats.policy_failed_scans > 0 ? 'danger' : 'neutral'}
+                tone={stats.policy_failed_scans ? 'danger' : 'neutral'}
               />
             </>
-          ) : null}
-          <Metric
-            label="Average duration"
-            value={formatDuration(stats.average_duration_ms)}
-            icon={<Clock01Icon size={17} />}
-          />
-        </div>
+          )}
+        </StatStrip>
       ) : null}
-      <Card className="p-3">
-        <Disclosure className="w-full">
-          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-            <SearchField
-              aria-label="Search tags or labels"
-              className="min-w-0 flex-1"
-              value={query}
-              onChange={setQuery}
-              variant="secondary"
-            >
-              <Label className="sr-only">Search tags or labels</Label>
-              <SearchField.Group>
-                <SearchField.SearchIcon />
-                <SearchField.Input placeholder="Search tags or labels…" />
-                <SearchField.ClearButton />
-              </SearchField.Group>
-            </SearchField>
-            <Select
-              aria-label="Latest state"
-              className="w-full sm:w-44"
-              value={status || '__all__'}
-              onChange={(value) => setStatus(value === '__all__' ? '' : String(value ?? ''))}
-              variant="secondary"
-            >
-              <Select.Trigger>
-                <Select.Value />
-                <Select.Indicator />
-              </Select.Trigger>
-              <Select.Popover>
-                <ListBox>
-                  {STATUS_OPTIONS.map((option) => (
-                    <ListBox.Item id={option.id || '__all__'} key={option.id || '__all__'}>
-                      {option.label}
-                    </ListBox.Item>
-                  ))}
-                </ListBox>
-              </Select.Popover>
-            </Select>
-            <Select
-              aria-label="Current risk"
-              className="w-full sm:w-44"
-              value={critical || '__all__'}
-              onChange={(value) =>
-                setCritical((value === '__all__' ? '' : (value ?? '')) as '' | 'yes' | 'no')
-              }
-              variant="secondary"
-            >
-              <Select.Trigger>
-                <Select.Value />
-                <Select.Indicator />
-              </Select.Trigger>
-              <Select.Popover>
-                <ListBox>
-                  <ListBox.Item id="__all__">Any risk</ListBox.Item>
-                  <ListBox.Item id="yes">Has critical</ListBox.Item>
-                  <ListBox.Item id="no">No critical</ListBox.Item>
-                </ListBox>
-              </Select.Popover>
-            </Select>
-            <Select
-              aria-label="Policy result"
-              className="w-full sm:w-44"
-              value={policy || '__all__'}
-              onChange={(value) =>
-                setPolicy((value === '__all__' ? '' : (value ?? '')) as '' | 'fail')
-              }
-              variant="secondary"
-            >
-              <Select.Trigger>
-                <Select.Value />
-                <Select.Indicator />
-              </Select.Trigger>
-              <Select.Popover>
-                <ListBox>
-                  <ListBox.Item id="__all__">Any policy result</ListBox.Item>
-                  <ListBox.Item id="fail">Policy failed</ListBox.Item>
-                </ListBox>
-              </Select.Popover>
-            </Select>
-            <FilterDisclosureTrigger activeCount={filterCount} label="More filters" />
-          </div>
-          <Disclosure.Content>
-            <Disclosure.Body className={filterDisclosureBodyClassName}>
-              <Select
-                aria-label="Time range"
-                className="w-full sm:flex-1"
-                value={range || '__all__'}
-                onChange={(value) =>
-                  setRange((value === '__all__' ? '' : (value ?? '')) as '' | RecentActivityRange)
-                }
-                variant="secondary"
-              >
-                <Select.Trigger>
-                  <Select.Value />
-                  <Select.Indicator />
-                </Select.Trigger>
-                <Select.Popover>
-                  <ListBox>
-                    <ListBox.Item id="__all__">All time</ListBox.Item>
-                    {RECENT_ACTIVITY_RANGE_OPTIONS.map((option) => (
-                      <ListBox.Item id={option.id} key={option.id}>
-                        {option.label}
-                      </ListBox.Item>
-                    ))}
-                  </ListBox>
-                </Select.Popover>
-              </Select>
-              {hasFilters ? (
-                <Button
-                  onPress={() => {
-                    setQuery('');
-                    setStatus('');
-                    setCritical('');
-                    setPolicy('');
-                    setRange('');
-                  }}
-                  size="sm"
-                  variant="tertiary"
-                >
-                  Clear filters
-                </Button>
-              ) : null}
-            </Disclosure.Body>
-          </Disclosure.Content>
-        </Disclosure>
-      </Card>
       {error ? <StatusAlert status="danger" description={error} /> : null}
-      <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-          <div>
-            <h2 className="text-sm font-semibold">Tags</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {total} tag{total === 1 ? '' : 's'} matching this view
-            </p>
-          </div>
-          {selectedScans.size > 0 ? (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">{selectedScans.size} selected</span>
-              <Button
-                isDisabled={selectedScans.size !== 2}
-                onPress={() => {
-                  const ids = Array.from(selectedScans);
-                  router.push(`/scans/compare?a=${ids[0]}&b=${ids[1]}`);
-                }}
-                size="sm"
+      <Card className="gap-0 overflow-hidden py-0">
+        <div className="border-b p-3">
+          <Disclosure className="w-full">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="mr-auto px-1 text-sm font-medium">
+                Tags <span className="ml-1 text-muted-foreground">{loading ? '…' : total}</span>
+              </h2>
+              <SearchField
+                aria-label="Search tags or labels"
+                className="order-last w-full sm:order-none sm:w-72"
+                value={query}
+                onChange={setQuery}
                 variant="secondary"
               >
-                <GitCompareIcon size={14} />
-                Compare
-              </Button>
-              <Button onPress={() => setSelectedScans(new Set())} size="sm" variant="tertiary">
-                Clear
-              </Button>
+                <Label className="sr-only">Search tags or labels</Label>
+                <SearchField.Group>
+                  <SearchField.SearchIcon />
+                  <SearchField.Input placeholder="Search tags or labels…" />
+                  <SearchField.ClearButton />
+                </SearchField.Group>
+              </SearchField>
+              <FilterDisclosureTrigger activeCount={filterCount} label="Filters" />
             </div>
-          ) : null}
+            <Disclosure.Content>
+              <Disclosure.Body className={filterDisclosureBodyClassName}>
+                <Select
+                  aria-label="Latest state"
+                  className="w-full sm:w-44"
+                  value={status || '__all__'}
+                  onChange={(value) => setStatus(value === '__all__' ? '' : String(value ?? ''))}
+                  variant="secondary"
+                >
+                  <Select.Trigger>
+                    <Select.Value />
+                    <Select.Indicator />
+                  </Select.Trigger>
+                  <Select.Popover>
+                    <ListBox>
+                      {STATUS_OPTIONS.map((option) => (
+                        <ListBox.Item id={option.id || '__all__'} key={option.id || '__all__'}>
+                          {option.label}
+                        </ListBox.Item>
+                      ))}
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
+                <Select
+                  aria-label="Current risk"
+                  className="w-full sm:w-44"
+                  value={critical || '__all__'}
+                  onChange={(value) =>
+                    setCritical((value === '__all__' ? '' : (value ?? '')) as '' | 'yes' | 'no')
+                  }
+                  variant="secondary"
+                >
+                  <Select.Trigger>
+                    <Select.Value />
+                    <Select.Indicator />
+                  </Select.Trigger>
+                  <Select.Popover>
+                    <ListBox>
+                      <ListBox.Item id="__all__">Any risk</ListBox.Item>
+                      <ListBox.Item id="yes">Has critical</ListBox.Item>
+                      <ListBox.Item id="no">No critical</ListBox.Item>
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
+                <Select
+                  aria-label="Policy result"
+                  className="w-full sm:w-44"
+                  value={policy || '__all__'}
+                  onChange={(value) =>
+                    setPolicy((value === '__all__' ? '' : (value ?? '')) as '' | 'fail')
+                  }
+                  variant="secondary"
+                >
+                  <Select.Trigger>
+                    <Select.Value />
+                    <Select.Indicator />
+                  </Select.Trigger>
+                  <Select.Popover>
+                    <ListBox>
+                      <ListBox.Item id="__all__">Any policy result</ListBox.Item>
+                      <ListBox.Item id="fail">Policy failed</ListBox.Item>
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
+                <Select
+                  aria-label="Time range"
+                  className="w-full sm:flex-1"
+                  value={range || '__all__'}
+                  onChange={(value) =>
+                    setRange((value === '__all__' ? '' : (value ?? '')) as '' | RecentActivityRange)
+                  }
+                  variant="secondary"
+                >
+                  <Select.Trigger>
+                    <Select.Value />
+                    <Select.Indicator />
+                  </Select.Trigger>
+                  <Select.Popover>
+                    <ListBox>
+                      <ListBox.Item id="__all__">All time</ListBox.Item>
+                      {RECENT_ACTIVITY_RANGE_OPTIONS.map((option) => (
+                        <ListBox.Item id={option.id} key={option.id}>
+                          {option.label}
+                        </ListBox.Item>
+                      ))}
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
+                {hasFilters ? (
+                  <Button
+                    onPress={() => {
+                      setQuery('');
+                      setStatus('');
+                      setCritical('');
+                      setPolicy('');
+                      setRange('');
+                    }}
+                    size="sm"
+                    variant="tertiary"
+                  >
+                    Clear filters
+                  </Button>
+                ) : null}
+              </Disclosure.Body>
+            </Disclosure.Content>
+          </Disclosure>
         </div>
         <ArtifactScansTable
-          allowHistoryDelete
-          allowMutationActions={false}
+          key={JSON.stringify([scopeKey, imageName, refreshKey])}
           artifacts={artifacts}
-          childRefreshKey={{}}
-          expanded={expanded}
+          revision={pollTick}
           hasActiveFilters={hasFilters}
-          historyLiveToken={pollTick}
-          historyRefreshKey={refreshKey}
-          hideImageName
           loading={loading}
-          onCancel={() => {}}
-          onDelete={() => {}}
           onDeleteArtifact={(artifact) => setPendingDelete({ kind: 'tag', artifact })}
           onDeleteHistoryScan={(scan) => setPendingDelete({ kind: 'scan', scan })}
-          onRetry={() => {}}
-          onExpandedChange={setExpanded}
-          onSelectedScansChange={setSelectedScans}
-          onShareToWorkspace={() => {}}
-          onTransferToWorkspace={() => {}}
           queuedArtifactKeys={queuedArtifactKeys}
-          selectedScans={selectedScans}
         />
       </Card>
-      {total > 0 ? (
+      {artifactTotalPages > 1 ? (
         <Pagination size="sm" className="flex-wrap justify-between gap-3">
           <Pagination.Summary className="text-xs text-muted-foreground">
             Showing {(artifactPage - 1) * ARTIFACT_PAGE_SIZE + 1}-

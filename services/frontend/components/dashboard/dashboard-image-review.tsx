@@ -3,14 +3,14 @@
 import { StatusTag } from '@/components/ui/status-dot';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronRight, Container } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, Container } from 'lucide-react';
 import { Button, Card } from '@/components/ui';
-import { SeverityCounts, StatusBadge } from '@/components/ui/badges';
+import { StatusBadge } from '@/components/ui/badges';
 import { StatusAlert } from '@/components/ui/form-alert';
 import { useWorkScope } from '@/hooks/use-work-scope';
 import { useConditionalInterval } from '@/hooks/use-conditional-interval';
 import { listScanImages, type ImageOverview } from '@/lib/api';
-import { cn, isAbortError } from '@/lib/utils';
+import { isAbortError } from '@/lib/utils';
 import { timeAgo } from '@/lib/time';
 import { pluralize, splitImageRef } from '@/lib/labels';
 
@@ -76,7 +76,7 @@ function ImageReview({ refreshKey, activeScans }: { refreshKey: number; activeSc
         <div>
           <h2 className="text-sm font-medium">Image health</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Current image posture, highest risk first
+            {total > 9 ? 'Latest results for the 9 highest-risk images' : 'Findings by image'}
           </p>
         </div>
         <Button asChild size="sm" variant="ghost">
@@ -101,12 +101,9 @@ function ImageReview({ refreshKey, activeScans }: { refreshKey: number; activeSc
         </div>
       ) : null}
       {loading ? (
-        <ul
-          className="grid grid-cols-1 gap-2 border-t border-border p-4 sm:grid-cols-2 2xl:grid-cols-3"
-          aria-busy
-        >
+        <ul className="grid gap-2 border-t p-4" aria-busy>
           {Array.from({ length: 6 }, (_, i) => (
-            <li key={i} className="h-[5.5rem] animate-pulse rounded-xl bg-muted" />
+            <li key={i} className="h-10 animate-pulse rounded-xl bg-muted" />
           ))}
         </ul>
       ) : error && images.length === 0 ? (
@@ -125,17 +122,7 @@ function ImageReview({ refreshKey, activeScans }: { refreshKey: number; activeSc
           </Button>
         </div>
       ) : (
-        <ul
-          className="grid grid-cols-1 gap-2 border-t border-border p-4 sm:grid-cols-2 2xl:grid-cols-3"
-          aria-label="Dashboard image health"
-        >
-          {/* Keep the server's risk order, but move images without results to the end. */}
-          {[...images]
-            .sort((a, b) => Number(postureOf(a) === 'failed') - Number(postureOf(b) === 'failed'))
-            .map((image) => (
-              <ImageHealthTile key={image.image_name} image={image} />
-            ))}
-        </ul>
+        <ImageTable images={images} />
       )}
       <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
         {error
@@ -146,80 +133,142 @@ function ImageReview({ refreshKey, activeScans }: { refreshKey: number; activeSc
   );
 }
 
-type Posture = 'critical' | 'high' | 'medium' | 'low' | 'clean' | 'failed';
-
-function postureOf(image: ImageOverview): Posture {
-  if (image.health_status === 'failed') return 'failed';
-  if (image.health_critical_count > 0) return 'critical';
-  if (image.health_high_count > 0) return 'high';
-  if (image.health_medium_count > 0) return 'medium';
-  if (image.health_low_count > 0) return 'low';
-  return 'clean';
+function total(image: ImageOverview) {
+  return (
+    image.health_critical_count +
+    image.health_high_count +
+    image.health_medium_count +
+    image.health_low_count
+  );
 }
 
-const POSTURE_COLOR: Record<Exclude<Posture, 'failed'>, string> = {
-  critical: 'var(--severity-critical)',
-  high: 'var(--severity-high)',
-  medium: 'var(--severity-medium)',
-  low: 'var(--severity-low)',
-  clean: 'var(--success)',
-};
+const columns = [
+  { label: 'Critical', value: (image: ImageOverview) => image.health_critical_count },
+  { label: 'High', value: (image: ImageOverview) => image.health_high_count },
+  { label: 'Total', value: total },
+  { label: 'Last scan', value: (image: ImageOverview) => Date.parse(image.latest_scan_at) },
+];
 
-/**
- * One image as a tile tinted by its worst open finding, so the grid reads as
- * a posture map at a glance: red and orange first, green when clean.
- */
-function ImageHealthTile({ image }: { image: ImageOverview }) {
-  const { host, name } = splitImageRef(image.image_name);
-  const posture = postureOf(image);
-  const color = posture === 'failed' ? null : POSTURE_COLOR[posture];
+function ImageTable({ images }: { images: ImageOverview[] }) {
+  const [sort, setSort] = useState({ index: 0, descending: true });
+  const failed = images.filter((image) => image.health_status === 'failed');
+  const { value } = columns[sort.index];
+  const rows = images
+    .filter((image) => image.health_status !== 'failed')
+    .sort(
+      (a, b) =>
+        (value(b) - value(a)) * (sort.descending ? 1 : -1) ||
+        b.health_high_count - a.health_high_count ||
+        total(b) - total(a)
+    );
+  const Arrow = sort.descending ? ArrowDown : ArrowUp;
   return (
-    <li className="min-w-0">
-      <Link
-        href={`/scans?image=${encodeURIComponent(image.image_name)}`}
-        title={image.image_name}
-        className={cn(
-          'flex h-full min-w-0 flex-col justify-between gap-3 rounded-xl p-3 ring-1 ring-inset outline-none transition-[filter,box-shadow] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring',
-          posture === 'failed' && 'bg-muted/30 ring-border [border-style:dashed]'
-        )}
-        style={
-          color
-            ? {
-                backgroundColor: `color-mix(in oklab, ${color} 10%, var(--card))`,
-                ['--tw-ring-color' as string]: `color-mix(in oklab, ${color} 30%, transparent)`,
-              }
-            : undefined
-        }
-      >
-        <div className="flex min-w-0 items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-foreground">{name}</p>
-            <p className="truncate text-xs text-muted-foreground">
-              {[image.health_tag, host, timeAgo(image.latest_scan_at)].filter(Boolean).join(' · ')}
-            </p>
-          </div>
-          {image.health_policy_failed ? (
-            <StatusTag tone="danger">Policy</StatusTag>
-          ) : posture === 'failed' ? (
-            <StatusBadge
-              status={image.health_status}
-              externalStatus={image.health_external_status}
-            />
-          ) : null}
+    <>
+      {rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table
+            className="w-full text-right text-sm tabular-nums"
+            aria-label="Dashboard image health"
+          >
+            <thead className="border-y bg-muted/30 text-xs text-muted-foreground">
+              <tr>
+                <th className="px-4 text-left font-medium">Image</th>
+                {columns.map(({ label }, index) => (
+                  <th
+                    key={label}
+                    aria-sort={
+                      index === sort.index ? (sort.descending ? 'descending' : 'ascending') : 'none'
+                    }
+                    className="px-2 last:pr-4"
+                  >
+                    <button
+                      type="button"
+                      className="inline-flex cursor-pointer items-center gap-1 py-2 whitespace-nowrap font-medium hover:text-foreground"
+                      onClick={() =>
+                        setSort({ index, descending: index !== sort.index || !sort.descending })
+                      }
+                    >
+                      {index === sort.index && <Arrow className="size-3" />}
+                      {label}
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {rows.map((image) => (
+                <tr key={image.image_name} className="hover:bg-muted/40">
+                  <td className="w-full min-w-40 max-w-0 px-4 py-2 text-left">
+                    <ImageLink image={image} />
+                  </td>
+                  <td
+                    className={
+                      image.health_critical_count
+                        ? 'px-2 font-semibold text-severity-critical'
+                        : 'px-2 text-muted-foreground'
+                    }
+                  >
+                    {image.health_critical_count}
+                  </td>
+                  <td
+                    className={
+                      image.health_high_count
+                        ? 'px-2 font-semibold text-severity-high'
+                        : 'px-2 text-muted-foreground'
+                    }
+                  >
+                    {image.health_high_count}
+                  </td>
+                  <td className="px-2">{total(image).toLocaleString()}</td>
+                  <td className="pr-4 pl-2 text-xs whitespace-nowrap text-muted-foreground">
+                    {timeAgo(image.latest_scan_at)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        {posture === 'clean' ? (
-          <span className="text-xs font-medium text-success">No open findings</span>
-        ) : posture === 'failed' ? (
-          <span className="text-xs text-muted-foreground">No results from the latest scan</span>
-        ) : (
-          <SeverityCounts
-            critical={image.health_critical_count}
-            high={image.health_high_count}
-            medium={image.health_medium_count}
-            low={image.health_low_count}
-          />
-        )}
-      </Link>
-    </li>
+      )}
+      {failed.length > 0 && (
+        <details className="border-t">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+            Failed scans ({failed.length})
+          </summary>
+          <ul className="divide-y">
+            {failed.map((image) => (
+              <li
+                key={image.image_name}
+                className="flex items-center justify-between gap-3 px-4 py-2"
+              >
+                <ImageLink image={image} />
+                <StatusBadge
+                  status={image.health_status}
+                  externalStatus={image.health_external_status}
+                />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+function ImageLink({ image }: { image: ImageOverview }) {
+  const { host, name } = splitImageRef(image.image_name);
+  return (
+    <Link
+      href={`/scans?image=${encodeURIComponent(image.image_name)}`}
+      title={image.image_name}
+      className="block min-w-0 text-sm hover:underline"
+    >
+      <span className="flex items-center gap-2 font-medium">
+        <span className="truncate">{name}</span>
+        {image.health_policy_failed && <StatusTag tone="danger">Policy</StatusTag>}
+      </span>
+      <span className="block truncate text-xs text-muted-foreground">
+        {[image.health_tag, host].filter(Boolean).join(' · ')}
+      </span>
+    </Link>
   );
 }

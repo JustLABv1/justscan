@@ -20,6 +20,12 @@ Archives must be `.tar`, `.tar.gz`, or `.tgz` and can be up to 5 GiB. Use a pipe
 
 ## Browse scan history
 
-On **Scans**, expand an image row to see its tags, then expand a tag to see individual scan runs. Status, vulnerability counts, and scan timestamps stay aligned in the same table. Select a run to open its findings and SBOM.
+Open **Scans → Images** and select an image name for its details. Expand the arrow beside an image to see matching tags. Images with one tag show it directly below the name. Select a tag to open its latest scan.
 
-The page filters select matching images. Expanding an image shows all its tags and history, including runs outside the current image filters. Tags and runs load on demand; use **Load more** for additional results or **Collapse all** to return to the image overview. Existing image and scan detail links remain available.
+For images with multiple tags, **Risk** links to the tag scan used for the displayed counts. **Rated** sums critical, high, medium, and low findings. Scan history totals also include findings with unknown severity.
+
+Use the history icon beside a tag to see all its runs, including those outside the current filters. The chart shows up to 20 completed scans from the loaded history, oldest first. Changes compare consecutive completed runs. Select **Load more** for older runs.
+
+On the image detail page, use the checkboxes to compare the latest completed runs for two tags. You can also select an older run in a tag’s history, close the panel, and select a run from another tag. The action menus let you delete a single run, a tag’s history, or the entire image.
+
+Open **Scan history** to search and filter individual runs across images, newest first. Select a run to inspect its findings and SBOM. In either history view, select two completed runs and choose **Compare**. The older run is the baseline.

@@ -1,6 +1,6 @@
 'use client';
 import { DashboardImageReview } from '@/components/dashboard/dashboard-image-review';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, TriangleAlert } from 'lucide-react';
 import {
   DashboardDrilldownKey,
   DashboardDrilldownModal,
@@ -155,36 +155,6 @@ function isScannerReady({
           scannerHealth.stale_workers === 0 &&
           scannerHealth.error_workers === 0)))
   );
-}
-
-// ── page ─────────────────────────────────────────────────────────────
-/**
- * Critical + high per finalized scan on the two most recent days that have
- * evidence. Rising risk reads as bad (red), falling as good (green).
- */
-function trendBetweenLastTwoDays(points: DashboardVulnTrendPoint[]) {
-  const days = points.filter(
-    (point) => point.critical + point.high + point.medium + point.low + point.unknown > 0
-  );
-  if (days.length < 2) return null;
-  const previous = days[days.length - 2];
-  const latest = days[days.length - 1];
-  const before = previous.critical + previous.high;
-  const now = latest.critical + latest.high;
-  const since = new Date(previous.date).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-  });
-  if (before === 0 && now === 0) return null;
-  if (before === now) {
-    return { label: `vs ${since}`, tone: 'muted' as const, direction: 'flat' as const };
-  }
-  const change = before === 0 ? 100 : Math.round((Math.abs(now - before) / before) * 100);
-  return {
-    label: `${change}% vs ${since}`,
-    tone: now > before ? ('danger' as const) : ('success' as const),
-    direction: now > before ? ('up' as const) : ('down' as const),
-  };
 }
 
 export default function DashboardPage() {
@@ -538,10 +508,15 @@ export default function DashboardPage() {
 
   if (!stats) return null;
 
-  const criticalHighCount =
-    (stats.severity_totals.critical ?? 0) + (stats.severity_totals.high ?? 0);
+  const activeScans = (stats.status_counts.running ?? 0) + (stats.status_counts.pending ?? 0);
+  const severities = ['critical', 'high', 'medium', 'low', 'unknown'].map((key) => ({
+    key,
+    count: stats.severity_totals[key] ?? 0,
+    color: key === 'unknown' ? 'var(--muted-foreground)' : `var(--severity-${key})`,
+  }));
+  const findings = severities.reduce((sum, item) => sum + item.count, 0);
   const completedCount = stats.status_counts['completed'] ?? 0;
-  const criticalHighTrend = trendBetweenLastTwoDays(vulnTrends);
+
   const watchlistCoverage = getWatchlistCoverage(watchlistOverviewItems);
   const watchlistAttentionCount = getWatchlistPolicyAttentionItems(watchlistOverviewItems).length;
   const watchlistOverviewUnavailable = Boolean(watchlistOverviewError);
@@ -607,8 +582,8 @@ export default function DashboardPage() {
   return (
     <PageContainer size="full">
       <PageHeader
-        title="Overview"
-        description="Vulnerability exposure, organizational policy signals, and scan coverage for the current workspace."
+        title="Security overview"
+        icon={false}
         actions={
           <Button
             className="inline-flex items-center gap-2"
@@ -620,50 +595,45 @@ export default function DashboardPage() {
         }
       />
 
-      {!scannerReady ? (
-        <StatusAlert
-          status="warning"
-          title="Scanner health needs attention"
-          description={
-            scannerHealthError ||
-            'One or more local scanner workers are stale or unavailable, so new results may be delayed.'
-          }
-          action={
-            <Button onPress={() => router.push('/admin/scanner')} size="sm" variant="secondary">
-              Review scanner
+      {!scannerReady && (
+        <details className="rounded-lg border border-warning/30 bg-warning/5 text-sm">
+          <summary className="flex cursor-pointer items-center gap-2 px-4 py-2">
+            <TriangleAlert className="size-4 shrink-0 text-warning" />
+            Scanner health warning · Results may be delayed
+            <ChevronRight className="ml-auto size-4 shrink-0 in-open:rotate-90" />
+          </summary>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3">
+            {scannerHealthError || 'One or more scanner workers are stale or unavailable.'}
+            <Button asChild size="sm" variant="secondary">
+              <Link href="/admin/scanner">Review scanner</Link>
             </Button>
-          }
-        />
-      ) : null}
-
-      <StatStrip className="lg:grid-cols-6">
+          </div>
+        </details>
+      )}
+      <StatStrip className="md:grid-cols-4 lg:grid-cols-4">
         <StatStripItem
-          label="Scan runs"
-          value={stats.total_scans}
-          hint="Across workspace history"
-          onPress={() => router.push('/scans')}
-        />
-        <StatStripItem
-          featured
-          label="Critical + high"
+          label="Critical"
           tone="danger"
-          value={criticalHighCount}
-          trend={criticalHighTrend ?? undefined}
-          hint="Findings in scan history"
+          value={stats.severity_totals.critical ?? 0}
+          hint="All scan history"
           onPress={() => router.push('/scans?sort=risk_desc')}
         />
         <StatStripItem
-          label="Policy failures"
+          label="High"
           tone="warning"
-          value={policyFailures.today}
-          hint="Recorded today"
-          onPress={() => router.push('/scans?policy=fail')}
+          value={stats.severity_totals.high ?? 0}
+          hint="All scan history"
+          onPress={() => router.push('/scans?sort=risk_desc')}
         />
         <StatStripItem
-          label="Active scans"
-          value={(stats.status_counts.running ?? 0) + (stats.status_counts.pending ?? 0)}
-          hint="Running or queued"
-          onPress={() => openBackgroundProcessCenter()}
+          label="Monitored images"
+          value={
+            watchlistOverviewLoading || watchlistOverviewUnavailable
+              ? '—'
+              : watchlistCoverage.enabledCount
+          }
+          hint="Enabled watchlist"
+          onPress={() => router.push('/watchlist')}
         />
         <StatStripItem
           label="Fresh coverage"
@@ -674,33 +644,67 @@ export default function DashboardPage() {
               ? '—'
               : `${watchlistCoverage.coverage7d}%`
           }
-          hint={
-            watchlistOverviewUnavailable
-              ? 'Coverage unavailable'
-              : watchlistOverviewLoading
-                ? 'Loading monitored images'
-                : watchlistCoverage.enabledCount
-                  ? 'Enabled watchlist · last 7 days'
-                  : 'No enabled watchlist images'
-          }
+          hint={watchlistOverviewUnavailable ? 'Unavailable' : 'Scanned in 7 days'}
           onPress={() => openDrilldown('watchlist')}
         />
       </StatStrip>
+      <section
+        className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(288px,1fr)]"
+        aria-label="Vulnerability analysis"
+      >
+        <VulnTrendChart
+          key={`vulnerability-trend-${chartRefreshKey}`}
+          data={vulnTrends}
+          period={vulnTrendPeriod}
+          onPeriod={handleVulnPeriodChange}
+          error={vulnTrendError}
+          onRetry={() => {
+            setVulnTrendError('');
+            setVulnTrendRefreshKey((current) => current + 1);
+          }}
+        />
+
+        <Card className="min-w-0 gap-4 p-4">
+          <div>
+            <h2 className="text-sm font-medium">Severity distribution</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {findings.toLocaleString()} findings across {stats.total_scans.toLocaleString()} scans
+            </p>
+          </div>
+          <div className="flex h-3 overflow-hidden rounded-full bg-muted" aria-hidden>
+            {severities.map(({ key, count, color }) => (
+              <span key={key} style={{ flexGrow: count, backgroundColor: color }} />
+            ))}
+          </div>
+          <ul className="flex flex-1 flex-col justify-evenly gap-2">
+            {severities.map(({ key, count, color }) => (
+              <li key={key} className="flex items-center gap-2 text-sm tabular-nums">
+                <span className="size-2 rounded-full" style={{ backgroundColor: color }} />
+                <span className="flex-1 capitalize">{key}</span>
+                <span className="font-medium">{count.toLocaleString()}</span>
+                <span className="w-16 text-right text-xs text-muted-foreground">
+                  {findings
+                    ? (count / findings).toLocaleString(undefined, {
+                        style: 'percent',
+                        maximumFractionDigits: 1,
+                      })
+                    : '—'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </section>
 
       <section
-        className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]"
+        className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(288px,1fr)]"
         aria-label="Workspace review"
       >
-        <DashboardImageReview
-          refreshKey={dashboardRefreshKey}
-          activeScans={(stats.status_counts.running ?? 0) + (stats.status_counts.pending ?? 0)}
-        />
+        <DashboardImageReview refreshKey={dashboardRefreshKey} activeScans={activeScans} />
         <Card className="min-w-0 overflow-hidden gap-0 py-0">
           <div className="p-4">
-            <h2 className="text-sm font-medium">Action queue</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Security and monitoring signals to review
-            </p>
+            <h2 className="text-sm font-medium">Needs attention</h2>
+            <p className="mt-1 text-xs text-muted-foreground">Security and monitoring</p>
           </div>
           <div className="divide-y divide-border border-t border-border">
             {[
@@ -713,7 +717,7 @@ export default function DashboardPage() {
               },
               {
                 label: 'Policy signals',
-                detail: 'Organization and scanner policy signals',
+                detail: `${policyFailures.today} policy failures today`,
                 value: activePolicySignals,
                 tone: 'warning',
                 href: '/scans?policy=fail',
@@ -755,36 +759,33 @@ export default function DashboardPage() {
               </Link>
             ))}
           </div>
+          <div className="flex flex-wrap justify-between border-t p-2">
+            <Button size="sm" variant="ghost" onPress={() => openDrilldown('total')}>
+              Scan history
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => openBackgroundProcessCenter()}>
+              {activeScans} active scans
+            </Button>
+          </div>
         </Card>
       </section>
 
-      <ScanOutcomeChart
-        key={`scan-outcomes-${chartRefreshKey}`}
-        data={trends}
-        range={scanOutcomeRange}
-        loading={scanOutcomeLoading}
-        error={trendError}
-        onRangeChange={handleScanOutcomeRangeChange}
-        onDayPress={openScanOutcomeDay}
-        onStatusPress={openScanOutcomeStatus}
-        onRetry={() => {
-          setTrendError('');
-          setDashboardRefreshKey((current) => current + 1);
-        }}
-      />
       <section
-        className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]"
+        className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(288px,1fr)]"
         aria-label="Risk and monitoring trends"
       >
-        <VulnTrendChart
-          key={`vulnerability-trend-${chartRefreshKey}`}
-          data={vulnTrends}
-          period={vulnTrendPeriod}
-          onPeriod={handleVulnPeriodChange}
-          error={vulnTrendError}
+        <ScanOutcomeChart
+          key={`scan-outcomes-${chartRefreshKey}`}
+          data={trends}
+          range={scanOutcomeRange}
+          loading={scanOutcomeLoading}
+          error={trendError}
+          onRangeChange={handleScanOutcomeRangeChange}
+          onDayPress={openScanOutcomeDay}
+          onStatusPress={openScanOutcomeStatus}
           onRetry={() => {
-            setVulnTrendError('');
-            setVulnTrendRefreshKey((current) => current + 1);
+            setTrendError('');
+            setDashboardRefreshKey((current) => current + 1);
           }}
         />
         <MonitoringCoverage

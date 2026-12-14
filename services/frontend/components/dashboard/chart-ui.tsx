@@ -14,7 +14,7 @@ export function DashboardChartPanel({
   title: string;
   description: string;
   actions: ReactNode;
-  summary: ReactNode;
+  summary?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
 }) {
@@ -27,9 +27,11 @@ export function DashboardChartPanel({
         </div>
         {actions}
       </div>
-      <div className="grid grid-cols-2 divide-x divide-border border-b border-border sm:grid-cols-3">
-        {summary}
-      </div>
+      {summary && (
+        <div className="grid grid-cols-2 divide-x divide-border border-b border-border sm:grid-cols-3">
+          {summary}
+        </div>
+      )}
       <div className="p-4">{children}</div>
       {footer ? <div className="border-t border-border p-3">{footer}</div> : null}
     </Card>

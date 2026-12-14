@@ -2,6 +2,8 @@
 import { AlertDialog } from '@/components/ui/alert-dialog';
 
 import { DateRangeFilter } from '@/components/ui/date-range-filter';
+import { Tabs } from '@/components/panelui/tabs';
+import { ScanHistoryTable } from '@/components/scans/scan-history';
 import { ImageOverviewTable } from '@/components/scans/image-overview-table';
 import { FilterDisclosureTrigger } from '@/components/ui/filter-toolbar';
 import { PageContainer, PageTitle } from '@/components/ui/page-header';
@@ -17,6 +19,8 @@ import {
   deleteScanImageGroup,
   isScanGroupDeletionJob,
   listScanImages,
+  listScans,
+  type Scan,
   openBackgroundProcessCenter,
   type BackgroundJob,
   type ImageOverview,
@@ -25,7 +29,6 @@ import { deferEffect } from '@/lib/defer-effect';
 import { useToast } from '@/components/toast';
 import { StatusAlert } from '@/components/ui/form-alert';
 import { FilterChips } from '@/components/ui/filter-chips';
-import type { StatusDotTone } from '@/components/ui/status-dot';
 import { parseDate, type DateValue } from '@internationalized/date';
 import {
   Button,
@@ -96,7 +99,7 @@ function scanFiltersReducer(
         range: '',
         date: '',
         dateTo: '',
-        sort: '',
+        sort: state.sort,
       }
     : { ...state, ...action };
 }
@@ -121,10 +124,17 @@ function getScanDateBounds(date: string, dateTo: string): { from: string; to: st
 }
 
 function ScansPageContent() {
+  const scope = useWorkScope();
+  const scopeKey = scope.kind === 'org' ? `org:${scope.orgId}` : 'personal';
+  return <ScopedScans key={scopeKey} />;
+}
+
+function ScopedScans() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const workScope = useWorkScope();
-  const scopeKey = workScope.kind === 'org' ? `org:${workScope.orgId}` : 'personal';
+
+  const [history, setHistory] = useState(searchParams.get('view') === 'history');
+  const [scans, setScans] = useState<Scan[]>([]);
   const [images, setImages] = useState<ImageOverview[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -137,7 +147,15 @@ function ScansPageContent() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [pollTick, setPollTick] = useState(0);
   const [page, setPage] = useState(() => Math.max(1, Number(searchParams.get('page') ?? '1')));
-  const [filters, updateFilters] = useReducer(scanFiltersReducer, searchParams, initialScanFilters);
+  const [filters, dispatchFilters] = useReducer(
+    scanFiltersReducer,
+    searchParams,
+    initialScanFilters
+  );
+  function updateFilters(action: Partial<ScanFilters> | 'reset') {
+    setPage(1);
+    dispatchFilters(action);
+  }
   const { query, status, critical, policy, intelligence, range, date, dateTo, sort } = filters;
   const toast = useToast();
   const queuedImageNames = useMemo(
@@ -181,51 +199,43 @@ function ScansPageContent() {
     return start && end ? { start: parseDate(start), end: parseDate(end) } : null;
   }, [date, dateTo]);
   const activeFilters = Boolean(
-    query || status || critical || policy || intelligence || range || date || sort
+    query || status || critical || policy || intelligence || range || date
   );
-  const filterCount = [status, critical, policy, intelligence, range, date, sort].filter(
-    Boolean
-  ).length;
+  const filterCount = [status, critical, policy, intelligence, range, date].filter(Boolean).length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const quickFilters: {
     id: string;
     label: string;
-    tone: StatusDotTone;
     active: boolean;
     apply: Partial<ScanFilters>;
   }[] = [
     {
       id: 'all',
       label: 'All',
-      tone: 'neutral',
       active: !status && !critical && !policy && !intelligence,
       apply: { status: '', critical: '', policy: '', intelligence: '' },
     },
     {
       id: 'failed',
       label: 'Failed',
-      tone: 'danger',
       active: status === 'failed',
       apply: { status: status === 'failed' ? '' : 'failed' },
     },
     {
       id: 'critical',
       label: 'Has critical',
-      tone: 'danger',
       active: critical === 'yes',
       apply: { critical: critical === 'yes' ? '' : 'yes' },
     },
     {
       id: 'policy',
       label: 'Policy failed',
-      tone: 'danger',
       active: policy === 'fail',
       apply: { policy: policy === 'fail' ? '' : 'fail' },
     },
     {
       id: 'intelligence',
       label: 'CVE confirmation',
-      tone: 'warning',
       active: intelligence === 'confirmation_pending',
       apply: {
         intelligence: intelligence === 'confirmation_pending' ? '' : 'confirmation_pending',
@@ -234,15 +244,14 @@ function ScansPageContent() {
     {
       id: 'running',
       label: 'Running',
-      tone: 'accent',
       active: status === 'running',
       apply: { status: status === 'running' ? '' : 'running' },
     },
   ];
 
-  const hasActiveScans = images.some((image) =>
-    ['pending', 'queued', 'running'].includes(image.latest_status)
-  );
+  const hasActiveScans = history
+    ? scans.some((scan) => ['pending', 'queued', 'running'].includes(scan.status))
+    : images.some((image) => ['pending', 'queued', 'running'].includes(image.latest_status));
 
   // Keep the list current: quickly while something is running, slowly otherwise,
   // and straight away when the tab comes back into view.
@@ -265,6 +274,7 @@ function ScansPageContent() {
 
   const syncRoute = useCallback(() => {
     const params = new URLSearchParams();
+    if (history) params.set('view', 'history');
     if (query) params.set('q', query);
     if (status) params.set('status', status);
     if (critical) params.set('critical', critical);
@@ -276,15 +286,25 @@ function ScansPageContent() {
     if (sort) params.set('sort', sort);
     if (page > 1) params.set('page', String(page));
     router.replace(params.size ? `/scans?${params}` : '/scans', { scroll: false });
-  }, [critical, date, dateTo, intelligence, page, policy, query, range, router, sort, status]);
+  }, [
+    history,
+    critical,
+    date,
+    dateTo,
+    intelligence,
+    page,
+    policy,
+    query,
+    range,
+    router,
+    sort,
+    status,
+  ]);
 
   useEffect(() => {
     syncRoute();
   }, [syncRoute]);
-  useEffect(
-    () => deferEffect(() => setPage(1)),
-    [query, status, critical, policy, intelligence, range, date, dateTo, sort]
-  );
+
   useEffect(
     () =>
       deferEffect(() => {
@@ -292,25 +312,48 @@ function ScansPageContent() {
         setLoading(true);
         setError('');
         const controller = new AbortController();
-        void listScanImages(
-          page,
-          PAGE_SIZE,
-          query || undefined,
-          status || undefined,
-          critical,
-          policy,
-          bounds?.from,
-          bounds?.to,
-          sort || undefined,
-          intelligence || undefined,
-          { signal: controller.signal }
-        )
-          .then((response) => {
-            if (!cancelled) {
-              setImages(response.data ?? []);
-              setTotal(response.total);
-            }
-          })
+        const request = history
+          ? listScans(
+              page,
+              PAGE_SIZE,
+              undefined,
+              status || undefined,
+              undefined,
+              undefined,
+              undefined,
+              bounds?.from,
+              bounds?.to,
+              undefined,
+              query || undefined,
+              intelligence || undefined,
+              critical,
+              policy,
+              { signal: controller.signal }
+            ).then((response) => {
+              if (!cancelled) {
+                setScans(response.data ?? []);
+                setTotal(response.total);
+              }
+            })
+          : listScanImages(
+              page,
+              PAGE_SIZE,
+              query || undefined,
+              status || undefined,
+              critical,
+              policy,
+              bounds?.from,
+              bounds?.to,
+              sort || undefined,
+              intelligence || undefined,
+              { signal: controller.signal }
+            ).then((response) => {
+              if (!cancelled) {
+                setImages(response.data ?? []);
+                setTotal(response.total);
+              }
+            });
+        void request
           .catch((reason) => {
             if (!cancelled && !controller.signal.aborted)
               setError(reason instanceof Error ? reason.message : 'Failed to load scans');
@@ -324,6 +367,7 @@ function ScansPageContent() {
         };
       }),
     [
+      history,
       bounds?.from,
       bounds?.to,
       critical,
@@ -333,7 +377,7 @@ function ScansPageContent() {
       query,
       refreshKey,
       pollTick,
-      scopeKey,
+
       sort,
       status,
     ]
@@ -366,11 +410,243 @@ function ScansPageContent() {
     }
   }
 
+  const toolbar = (
+    <div className="space-y-3 border-b border-border p-3">
+      <Disclosure className="w-full">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <SearchField
+            aria-label="Search images, tags, or labels"
+            className="min-w-0 flex-1"
+            value={query}
+            onChange={(value) => updateFilters({ query: value })}
+            variant="secondary"
+          >
+            <Label className="sr-only">Search images, tags, or labels</Label>
+            <SearchField.Group>
+              <SearchField.SearchIcon />
+              <SearchField.Input placeholder="Search images, tags, or labels…" />
+              <SearchField.ClearButton />
+            </SearchField.Group>
+          </SearchField>
+          <div className="flex items-center gap-2">
+            {!history && (
+              <Select
+                aria-label="Sort images"
+                className="min-w-0 flex-1 sm:w-40 sm:flex-none"
+                value={sort || '__default__'}
+                onChange={(value) =>
+                  updateFilters({ sort: value === '__default__' ? '' : String(value ?? '') })
+                }
+                variant="secondary"
+              >
+                <Label className="sr-only">Sort by</Label>
+                <Select.Trigger>
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <Select.Popover>
+                  <ListBox>
+                    <ListBox.Item id="__default__">Last scanned</ListBox.Item>
+                    <ListBox.Item id="risk_desc">Highest risk</ListBox.Item>
+                    <ListBox.Item id="scan_count_desc">Most scans</ListBox.Item>
+                    <ListBox.Item id="image_asc">Image name</ListBox.Item>
+                  </ListBox>
+                </Select.Popover>
+              </Select>
+            )}{' '}
+            <FilterDisclosureTrigger activeCount={filterCount} label="Filters" />
+          </div>
+        </div>
+        <Disclosure.Content>
+          <Disclosure.Body className="mt-3 grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2 xl:grid-cols-3">
+            <Select
+              aria-label={history ? 'Scan status' : 'Latest state'}
+              className="min-w-0 w-full"
+              value={status || '__all__'}
+              onChange={(value) =>
+                updateFilters({ status: value === '__all__' ? '' : String(value ?? '') })
+              }
+              variant="secondary"
+            >
+              <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                {history ? 'Scan status' : 'Latest state'}
+              </Label>
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox>
+                  {STATUS_OPTIONS.map((option) => (
+                    <ListBox.Item key={option.id || '__all__'} id={option.id || '__all__'}>
+                      {option.label}
+                    </ListBox.Item>
+                  ))}
+                </ListBox>
+              </Select.Popover>
+            </Select>
+            <Select
+              aria-label="Current risk"
+              className="min-w-0 w-full"
+              value={critical || '__all__'}
+              onChange={(value) =>
+                updateFilters({
+                  critical: (value === '__all__'
+                    ? ''
+                    : String(value ?? '')) as ScanFilters['critical'],
+                })
+              }
+              variant="secondary"
+            >
+              <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                Current risk
+              </Label>
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox>
+                  <ListBox.Item id="__all__">Any risk</ListBox.Item>
+                  <ListBox.Item id="yes">Has critical</ListBox.Item>
+                  <ListBox.Item id="no">No critical</ListBox.Item>
+                </ListBox>
+              </Select.Popover>
+            </Select>
+            <Select
+              aria-label="Time range"
+              className="min-w-0 w-full"
+              value={range || '__all__'}
+              onChange={(value) =>
+                updateFilters({
+                  range: (value === '__all__' ? '' : String(value ?? '')) as ScanFilters['range'],
+                  date: '',
+                  dateTo: '',
+                })
+              }
+              variant="secondary"
+            >
+              <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                Time window
+              </Label>
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox>
+                  <ListBox.Item id="__all__">All time</ListBox.Item>
+                  {RECENT_ACTIVITY_RANGE_OPTIONS.map((option) => (
+                    <ListBox.Item key={option.id} id={option.id}>
+                      {option.label}
+                    </ListBox.Item>
+                  ))}
+                </ListBox>
+              </Select.Popover>
+            </Select>
+            <div className="min-w-0 sm:col-span-2">
+              <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                Custom date range
+              </span>
+              <DateRangeFilter
+                value={selectedDateRange}
+                onChange={(value) =>
+                  updateFilters({
+                    date: value?.start.toString() ?? '',
+                    dateTo: value?.end.toString() ?? '',
+                    range: '',
+                  })
+                }
+              />
+            </div>
+            <Select
+              aria-label="Policy result"
+              className="min-w-0 w-full"
+              value={policy || '__all__'}
+              onChange={(value) =>
+                updateFilters({
+                  policy: (value === '__all__' ? '' : String(value ?? '')) as ScanFilters['policy'],
+                })
+              }
+              variant="secondary"
+            >
+              <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                Policy result
+              </Label>
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox>
+                  <ListBox.Item id="__all__">Any policy result</ListBox.Item>
+                  <ListBox.Item id="fail">Policy failed</ListBox.Item>
+                </ListBox>
+              </Select.Popover>
+            </Select>
+            <Select
+              aria-label="CVE intelligence"
+              className="min-w-0 w-full"
+              value={intelligence || '__all__'}
+              onChange={(value) =>
+                updateFilters({
+                  intelligence: (value === '__all__'
+                    ? ''
+                    : String(value ?? '')) as ScanFilters['intelligence'],
+                })
+              }
+              variant="secondary"
+            >
+              <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                CVE intelligence
+              </Label>
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox>
+                  <ListBox.Item id="__all__">Any CVE intelligence</ListBox.Item>
+                  <ListBox.Item id="confirmation_pending">Confirmation pending</ListBox.Item>
+                  <ListBox.Item id="changed">Changed</ListBox.Item>
+                </ListBox>
+              </Select.Popover>
+            </Select>
+          </Disclosure.Body>
+        </Disclosure.Content>
+      </Disclosure>
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <FilterChips
+          label="Quick filters"
+          items={quickFilters.map((filter) => ({
+            id: filter.id,
+            label: filter.label,
+            active: filter.active,
+            onPress: () => updateFilters(filter.apply),
+          }))}
+          className="gap-1 [&_button[aria-pressed=true]]:bg-primary/10 [&_button[aria-pressed=true]]:text-foreground"
+        />
+        {activeFilters && (
+          <Button onPress={clearFilters} size="sm" variant="ghost">
+            Clear filters
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+  const noun = history ? 'scan' : 'image';
   return (
     <PageContainer>
       <PageTitle
         title="Scans"
-        description={total === 1 ? '1 scanned image' : `${total} scanned images`}
+        icon={false}
+        status={
+          <span className="text-sm text-muted-foreground" aria-live="polite">
+            {loading && !total
+              ? 'Loading…'
+              : `${total.toLocaleString()} ${noun}${total === 1 ? '' : 's'}`}
+          </span>
+        }
         actions={
           <>
             <Button onPress={() => router.push('/scans/compare')} variant="secondary">
@@ -456,291 +732,90 @@ function ScansPageContent() {
           }
         />
       ) : null}
+      <Tabs
+        value={history ? 'history' : 'images'}
+        variant="underline"
+        onValueChange={(value) => {
+          setHistory(value === 'history');
+          setPage(1);
+          setImages([]);
+          setScans([]);
+          setTotal(0);
+          setLoading(true);
+        }}
+      >
+        <Tabs.List aria-label="Scan views">
+          <Tabs.Trigger value="images">Images</Tabs.Trigger>
+          <Tabs.Trigger value="history">Scan history</Tabs.Trigger>
+        </Tabs.List>
+      </Tabs>
       <Card className="overflow-clip gap-0 py-0">
-        <ImageOverviewTable
-          filters={{
-            query,
-            status,
-            critical,
-            policy,
-            intelligence,
-            from: bounds?.from,
-            to: bounds?.to,
-          }}
-          toolbar={
-            <div className="space-y-3 border-b border-border p-3">
-              <FilterChips
-                label="Quick filters"
-                items={quickFilters.map((filter) => ({
-                  id: filter.id,
-                  label: filter.label,
-                  tone: filter.tone,
-                  active: filter.active,
-                  onPress: () => updateFilters(filter.apply),
-                }))}
-              >
-                {total === 1 ? '1 image' : `${total} images`}
-              </FilterChips>
-              <Disclosure className="w-full">
-                <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-                  <SearchField
-                    aria-label="Search images, tags, or labels"
-                    className="min-w-0 flex-1"
-                    value={query}
-                    onChange={(value) => updateFilters({ query: value })}
-                    variant="secondary"
-                  >
-                    <Label className="sr-only">Search images, tags, or labels</Label>
-                    <SearchField.Group>
-                      <SearchField.SearchIcon />
-                      <SearchField.Input placeholder="Search images, tags, or labels…" />
-                      <SearchField.ClearButton />
-                    </SearchField.Group>
-                  </SearchField>
-                  <FilterDisclosureTrigger activeCount={filterCount} label="More filters" />
-                </div>
-                <Disclosure.Content>
-                  <Disclosure.Body className="mt-3 grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2 xl:grid-cols-3">
-                    <Select
-                      aria-label="Latest state"
-                      className="min-w-0 w-full"
-                      value={status || '__all__'}
-                      onChange={(value) =>
-                        updateFilters({ status: value === '__all__' ? '' : String(value ?? '') })
-                      }
-                      variant="secondary"
-                    >
-                      <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                        Latest state
-                      </Label>
-                      <Select.Trigger>
-                        <Select.Value />
-                        <Select.Indicator />
-                      </Select.Trigger>
-                      <Select.Popover>
-                        <ListBox>
-                          {STATUS_OPTIONS.map((option) => (
-                            <ListBox.Item key={option.id || '__all__'} id={option.id || '__all__'}>
-                              {option.label}
-                            </ListBox.Item>
-                          ))}
-                        </ListBox>
-                      </Select.Popover>
-                    </Select>
-                    <Select
-                      aria-label="Current risk"
-                      className="min-w-0 w-full"
-                      value={critical || '__all__'}
-                      onChange={(value) =>
-                        updateFilters({
-                          critical: (value === '__all__'
-                            ? ''
-                            : String(value ?? '')) as ScanFilters['critical'],
-                        })
-                      }
-                      variant="secondary"
-                    >
-                      <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                        Current risk
-                      </Label>
-                      <Select.Trigger>
-                        <Select.Value />
-                        <Select.Indicator />
-                      </Select.Trigger>
-                      <Select.Popover>
-                        <ListBox>
-                          <ListBox.Item id="__all__">Any risk</ListBox.Item>
-                          <ListBox.Item id="yes">Has critical</ListBox.Item>
-                          <ListBox.Item id="no">No critical</ListBox.Item>
-                        </ListBox>
-                      </Select.Popover>
-                    </Select>
-                    <Select
-                      aria-label="Time range"
-                      className="min-w-0 w-full"
-                      value={range || '__all__'}
-                      onChange={(value) =>
-                        updateFilters({
-                          range: (value === '__all__'
-                            ? ''
-                            : String(value ?? '')) as ScanFilters['range'],
-                          date: '',
-                          dateTo: '',
-                        })
-                      }
-                      variant="secondary"
-                    >
-                      <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                        Time window
-                      </Label>
-                      <Select.Trigger>
-                        <Select.Value />
-                        <Select.Indicator />
-                      </Select.Trigger>
-                      <Select.Popover>
-                        <ListBox>
-                          <ListBox.Item id="__all__">All time</ListBox.Item>
-                          {RECENT_ACTIVITY_RANGE_OPTIONS.map((option) => (
-                            <ListBox.Item key={option.id} id={option.id}>
-                              {option.label}
-                            </ListBox.Item>
-                          ))}
-                        </ListBox>
-                      </Select.Popover>
-                    </Select>
-                    <div className="min-w-0 sm:col-span-2">
-                      <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                        Custom date range
-                      </span>
-                      <DateRangeFilter
-                        value={selectedDateRange}
-                        onChange={(value) =>
-                          updateFilters({
-                            date: value?.start.toString() ?? '',
-                            dateTo: value?.end.toString() ?? '',
-                            range: '',
-                          })
-                        }
-                      />
-                    </div>
-                    <Select
-                      aria-label="Policy result"
-                      className="min-w-0 w-full"
-                      value={policy || '__all__'}
-                      onChange={(value) =>
-                        updateFilters({
-                          policy: (value === '__all__'
-                            ? ''
-                            : String(value ?? '')) as ScanFilters['policy'],
-                        })
-                      }
-                      variant="secondary"
-                    >
-                      <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                        Policy result
-                      </Label>
-                      <Select.Trigger>
-                        <Select.Value />
-                        <Select.Indicator />
-                      </Select.Trigger>
-                      <Select.Popover>
-                        <ListBox>
-                          <ListBox.Item id="__all__">Any policy result</ListBox.Item>
-                          <ListBox.Item id="fail">Policy failed</ListBox.Item>
-                        </ListBox>
-                      </Select.Popover>
-                    </Select>
-                    <Select
-                      aria-label="CVE intelligence"
-                      className="min-w-0 w-full"
-                      value={intelligence || '__all__'}
-                      onChange={(value) =>
-                        updateFilters({
-                          intelligence: (value === '__all__'
-                            ? ''
-                            : String(value ?? '')) as ScanFilters['intelligence'],
-                        })
-                      }
-                      variant="secondary"
-                    >
-                      <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                        CVE intelligence
-                      </Label>
-                      <Select.Trigger>
-                        <Select.Value />
-                        <Select.Indicator />
-                      </Select.Trigger>
-                      <Select.Popover>
-                        <ListBox>
-                          <ListBox.Item id="__all__">Any CVE intelligence</ListBox.Item>
-                          <ListBox.Item id="confirmation_pending">
-                            Confirmation pending
-                          </ListBox.Item>
-                          <ListBox.Item id="changed">Changed</ListBox.Item>
-                        </ListBox>
-                      </Select.Popover>
-                    </Select>
-                    <Select
-                      aria-label="Sort images"
-                      className="min-w-0 w-full"
-                      value={sort || '__default__'}
-                      onChange={(value) =>
-                        updateFilters({ sort: value === '__default__' ? '' : String(value ?? '') })
-                      }
-                      variant="secondary"
-                    >
-                      <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                        Sort by
-                      </Label>
-                      <Select.Trigger>
-                        <Select.Value />
-                        <Select.Indicator />
-                      </Select.Trigger>
-                      <Select.Popover>
-                        <ListBox>
-                          <ListBox.Item id="__default__">Last scanned</ListBox.Item>
-                          <ListBox.Item id="risk_desc">Highest risk</ListBox.Item>
-                          <ListBox.Item id="scan_count_desc">Most scans</ListBox.Item>
-                          <ListBox.Item id="image_asc">Image name</ListBox.Item>
-                        </ListBox>
-                      </Select.Popover>
-                    </Select>
-                    {activeFilters ? (
-                      <Button onPress={clearFilters} size="sm" variant="tertiary">
-                        Clear filters
-                      </Button>
-                    ) : null}
-                  </Disclosure.Body>
-                </Disclosure.Content>
-              </Disclosure>
-            </div>
-          }
-          key={JSON.stringify([page, refreshKey])}
-          hasActiveFilters={activeFilters}
-          revision={pollTick}
-          images={images}
-          loading={loading && images.length === 0}
-          onDeleteImage={setPendingDelete}
-          queuedImageNames={queuedImageNames}
-        />
+        {history ? (
+          <>
+            {toolbar}
+            <ScanHistoryTable
+              scans={scans}
+              loading={loading && !scans.length}
+              filtered={activeFilters}
+            />
+          </>
+        ) : (
+          <ImageOverviewTable
+            filters={{
+              query,
+              status,
+              critical,
+              policy,
+              intelligence,
+              from: bounds?.from,
+              to: bounds?.to,
+            }}
+            toolbar={toolbar}
+            key={JSON.stringify([page, refreshKey])}
+            hasActiveFilters={activeFilters}
+            revision={pollTick}
+            images={images}
+            loading={loading && images.length === 0}
+            onDeleteImage={setPendingDelete}
+            queuedImageNames={queuedImageNames}
+          />
+        )}
       </Card>
-      {total > 0 ? (
+      {totalPages > 1 ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-muted-foreground">
             Showing {(page - 1) * PAGE_SIZE + 1}-{Math.min(page * PAGE_SIZE, total)} of {total}{' '}
-            images
+            {noun}s
           </p>
-          {totalPages > 1 ? (
-            <Pagination size="sm">
-              <Pagination.Content>
-                <Pagination.Item>
-                  <Pagination.Previous
-                    isDisabled={page === 1}
-                    onPress={() => setPage((value) => value - 1)}
-                  >
-                    <Pagination.PreviousIcon />
-                  </Pagination.Previous>
-                </Pagination.Item>
-                {Array.from({ length: totalPages }, (_, index) => index + 1)
-                  .slice(Math.max(0, page - 3), page + 2)
-                  .map((value) => (
-                    <Pagination.Item key={value}>
-                      <Pagination.Link isActive={value === page} onPress={() => setPage(value)}>
-                        {value}
-                      </Pagination.Link>
-                    </Pagination.Item>
-                  ))}
-                <Pagination.Item>
-                  <Pagination.Next
-                    isDisabled={page === totalPages}
-                    onPress={() => setPage((value) => value + 1)}
-                  >
-                    <Pagination.NextIcon />
-                  </Pagination.Next>
-                </Pagination.Item>
-              </Pagination.Content>
-            </Pagination>
-          ) : null}
+          <Pagination size="sm">
+            <Pagination.Content>
+              <Pagination.Item>
+                <Pagination.Previous
+                  isDisabled={page === 1}
+                  onPress={() => setPage((value) => value - 1)}
+                >
+                  <Pagination.PreviousIcon />
+                </Pagination.Previous>
+              </Pagination.Item>
+              {Array.from({ length: totalPages }, (_, index) => index + 1)
+                .slice(Math.max(0, page - 3), page + 2)
+                .map((value) => (
+                  <Pagination.Item key={value}>
+                    <Pagination.Link isActive={value === page} onPress={() => setPage(value)}>
+                      {value}
+                    </Pagination.Link>
+                  </Pagination.Item>
+                ))}
+              <Pagination.Item>
+                <Pagination.Next
+                  isDisabled={page === totalPages}
+                  onPress={() => setPage((value) => value + 1)}
+                >
+                  <Pagination.NextIcon />
+                </Pagination.Next>
+              </Pagination.Item>
+            </Pagination.Content>
+          </Pagination>
         </div>
       ) : null}
     </PageContainer>

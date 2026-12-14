@@ -93,6 +93,52 @@
       "matchDepTypes": ["indirect"],
       "matchUpdateTypes": ["major"],
       "enabled": false
+    },
+    {
+      "description": "Automatically merge tested patch, minor, and digest updates",
+      "matchUpdateTypes": [
+        "patch",
+        "minor",
+        "digest"
+      ],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Keep major updates separate and require manual merging",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": null,
+      "automerge": false
+    },
+    {
+      "description": "Keep the Go toolchain in one PR: the go.mod go directive and the golang builder images must move together, or Docker builds fail with 'go.mod requires go >= x'",
+      "matchDatasources": [
+        "golang-version"
+      ],
+      "groupName": "go toolchain",
+      "minimumReleaseAge": "2 days",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "golang builder images in Dockerfiles join the go toolchain group",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "golang"
+      ],
+      "groupName": "go toolchain",
+      "minimumReleaseAge": "2 days",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
     }
   ],
 

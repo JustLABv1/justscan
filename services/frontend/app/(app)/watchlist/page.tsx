@@ -2,7 +2,7 @@
 import { useConfirmDialog } from '@/components/confirm-dialog';
 import { OwnershipTransfer } from '@/components/ownership-transfer';
 import { useToast } from '@/components/toast';
-import { OwnershipBadge, SeverityCounts, StatusBadge } from '@/components/ui/badges';
+import { OwnershipBadge, SeverityCounts } from '@/components/ui/badges';
 import { IntelligenceSummaryChip } from '@/components/vulnerability-intelligence-status';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FilterChips } from '@/components/ui/filter-chips';
@@ -10,6 +10,7 @@ import { StatusLabel, type StatusDotTone } from '@/components/ui/status-dot';
 import { FormField } from '@/components/ui/form-field';
 import { StatusAlert } from '@/components/ui/form-alert';
 import { fieldSelectTriggerClassName } from '@/components/ui/form-styles';
+import { ListToolbar } from '@/components/ui/list-panel';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
 import { useClientAuth } from '@/hooks/use-client-auth';
@@ -48,7 +49,6 @@ import {
   type WatchlistPosture,
 } from '@/lib/watchlist-posture';
 import {
-  Alert,
   buttonVariants,
   Button,
   Card,
@@ -67,13 +67,11 @@ import {
 } from '@/components/ui';
 import {
   BiometricAccessIcon,
-  Clock01Icon,
   Delete01Icon,
   EyeIcon,
   PencilEdit01Icon,
   PlayIcon,
   PlusSignIcon,
-  Shield01Icon,
 } from 'hugeicons-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -167,14 +165,7 @@ function LastScanState({
       title={fullDate(timestamp, { hourCycle, timeZone: item.timezone })}
       aria-label={`Open scan details from ${when}`}
     >
-      <span className="flex items-center gap-2">
-        {scan ? (
-          <StatusBadge status={scan.status} externalStatus={scan.external_status} />
-        ) : (
-          <span className="text-sm text-muted-foreground">Unknown status</span>
-        )}
-        <span className="text-xs text-muted-foreground">{when}</span>
-      </span>
+      <span className="text-sm">{when}</span>
       {scan && scan.status === 'completed' ? (
         <SeverityCounts
           critical={scan.critical_count ?? 0}
@@ -197,11 +188,8 @@ function ScheduleSummary({
   const timezone = item.timezone || 'UTC';
   const schedule = cronToHuman(item.schedule ?? '', { timezone: item.timezone, hourCycle });
   return (
-    <div className="min-w-0 space-y-0.5 lg:w-40">
-      <p className="flex items-center gap-1.5 text-sm text-foreground">
-        <Clock01Icon size={12} className="shrink-0 text-muted-foreground" />
-        {schedule}
-      </p>
+    <div className="min-w-0 space-y-0.5 lg:w-56">
+      <p className="text-sm whitespace-nowrap text-foreground">{schedule}</p>
       {schedule.includes(timezone) ? null : (
         <p className="truncate text-xs text-muted-foreground">{timezone}</p>
       )}
@@ -750,7 +738,6 @@ export default function WatchlistPage() {
   const activeItems = items.filter((item) => item.enabled);
   const neverScannedCount = activeItems.filter((item) => !item.last_scan_id).length;
   const staleItems = activeItems.filter((item) => isStaleWatchlistItem(item, postureNow));
-  const staleCount = staleItems.length;
   const intelligencePendingItems = activeItems.filter(watchlistNeedsIntelligenceConfirmation);
   const healthyItems = activeItems.filter((item) => isHealthyWatchlistItem(item, postureNow));
   const focusCounts: Record<WatchlistFocus, number> = {
@@ -764,22 +751,26 @@ export default function WatchlistPage() {
   const focusSegments: { id: WatchlistFocus; label: string; tone: StatusDotTone; count: number }[] =
     [
       { id: 'all', label: 'All', tone: 'neutral', count: focusCounts.all },
-      { id: 'attention', label: 'Attention', tone: 'danger', count: focusCounts.attention },
+      { id: 'attention', label: 'Needs attention', tone: 'danger', count: focusCounts.attention },
       {
         id: 'intelligence',
-        label: 'CVE confirmation',
+        label: 'Re-scan recommended',
         tone: 'warning',
         count: focusCounts.intelligence,
       },
-      { id: 'stale', label: 'Stale', tone: 'warning', count: focusCounts.stale },
+      { id: 'stale', label: 'Older than 7 days', tone: 'warning', count: focusCounts.stale },
       {
         id: 'never_scanned',
         label: 'Never scanned',
         tone: 'neutral',
         count: focusCounts.never_scanned,
       },
-      { id: 'healthy', label: 'Healthy', tone: 'success', count: focusCounts.healthy },
+      { id: 'healthy', label: 'Up to date', tone: 'success', count: focusCounts.healthy },
     ];
+  // Empty groups are left out; the active one stays so it can be switched off.
+  const visibleFocusSegments = focusSegments.filter(
+    (segment) => segment.id === 'all' || segment.id === focusFilter || segment.count > 0
+  );
   const hasFilters =
     searchQuery.trim().length > 0 || statusFilter !== 'all' || focusFilter !== 'all';
 
@@ -819,12 +810,12 @@ export default function WatchlistPage() {
     <PageContainer>
       <PageHeader
         title="Watchlist"
-        description="Recurring image monitoring, freshness tracking, and policy follow-up for your active workspace."
+        description="Images that JustScan re-scans on a schedule."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Dropdown>
-              <Dropdown.Trigger className={buttonVariants({ variant: 'secondary' })}>
-                View settings
+              <Dropdown.Trigger className={buttonVariants({ variant: 'ghost' })}>
+                Time format
               </Dropdown.Trigger>
               <Dropdown.Popover placement="bottom end">
                 <Dropdown.Menu
@@ -851,16 +842,16 @@ export default function WatchlistPage() {
                 </Dropdown.Menu>
               </Dropdown.Popover>
             </Dropdown>
+            <Button onPress={openBulkCreate} isDisabled={!canMutateActiveScope} variant="outline">
+              Add multiple
+            </Button>
             <Button
               onPress={openCreate}
               className="inline-flex items-center gap-2"
               isDisabled={!canMutateActiveScope}
               variant="primary"
             >
-              <PlusSignIcon size={15} /> Add Image
-            </Button>
-            <Button onPress={openBulkCreate} isDisabled={!canMutateActiveScope} variant="secondary">
-              Add multiple
+              <PlusSignIcon size={15} /> Add image
             </Button>
           </div>
         }
@@ -919,6 +910,7 @@ export default function WatchlistPage() {
       {!loading && !error && items.length === 0 ? (
         <EmptyState
           icon={<EyeIcon size={28} />}
+          framed
           title="No images being watched"
           steps={[
             'Add an image and tag',
@@ -926,32 +918,18 @@ export default function WatchlistPage() {
             'Get notified when posture changes',
           ]}
           description="Add a Docker image to scan it on a recurring schedule and receive follow-up when its posture changes."
-          action={canMutateActiveScope ? { label: 'Add Image', onClick: openCreate } : undefined}
+          action={canMutateActiveScope ? { label: 'Add image', onClick: openCreate } : undefined}
         />
       ) : error ? null : (
         <>
           <Card className="gap-0 overflow-hidden py-0">
-            <Card.Header className="space-y-3 border-b p-4">
-              <FilterChips
-                label="Watchlist focus"
-                items={focusSegments.map((segment) => ({
-                  id: segment.id,
-                  label: segment.label,
-                  count: segment.count,
-                  tone: segment.count > 0 || segment.id === 'all' ? segment.tone : 'muted',
-                  active: focusFilter === segment.id,
-                  onPress: () => updateFocusFilter(segment.id),
-                }))}
-              >
-                {filteredItems.length} of {items.length}
-              </FilterChips>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <ListToolbar
+              search={
                 <SearchField
                   name="watchlist-search"
                   aria-label="Search watchlist images"
                   value={searchQuery}
                   onChange={setSearchQuery}
-                  className="min-w-0 flex-1"
                 >
                   <SearchField.Group>
                     <SearchField.SearchIcon />
@@ -959,42 +937,57 @@ export default function WatchlistPage() {
                     <SearchField.ClearButton />
                   </SearchField.Group>
                 </SearchField>
-                <Select
-                  aria-label="Watchlist status"
-                  value={statusFilter}
-                  onChange={(value) =>
-                    setStatusFilter(
-                      value === 'disabled' ? 'disabled' : value === 'active' ? 'active' : 'all'
-                    )
-                  }
-                  className="w-full sm:w-40"
+              }
+              filters={
+                <FilterChips
+                  label="Watchlist focus"
+                  items={visibleFocusSegments.map((segment) => ({
+                    id: segment.id,
+                    label: segment.label,
+                    count: segment.count,
+                    tone: segment.count > 0 || segment.id === 'all' ? segment.tone : 'muted',
+                    active: focusFilter === segment.id,
+                    onPress: () => updateFocusFilter(segment.id),
+                  }))}
+                />
+              }
+            >
+              {hasFilters ? (
+                <Button
+                  variant="tertiary"
+                  onPress={() => {
+                    setSearchQuery('');
+                    setStatusFilter('all');
+                    updateFocusFilter('all');
+                  }}
                 >
-                  <Select.Trigger>
-                    <Select.Value />
-                    <Select.Indicator />
-                  </Select.Trigger>
-                  <Select.Popover>
-                    <ListBox>
-                      <ListBox.Item id="all">All schedules</ListBox.Item>
-                      <ListBox.Item id="active">Active</ListBox.Item>
-                      <ListBox.Item id="disabled">Paused</ListBox.Item>
-                    </ListBox>
-                  </Select.Popover>
-                </Select>
-                {hasFilters ? (
-                  <Button
-                    variant="tertiary"
-                    onPress={() => {
-                      setSearchQuery('');
-                      setStatusFilter('all');
-                      updateFocusFilter('all');
-                    }}
-                  >
-                    Clear filters
-                  </Button>
-                ) : null}
-              </div>
-            </Card.Header>
+                  Clear
+                </Button>
+              ) : null}
+
+              <Select
+                aria-label="Watchlist status"
+                value={statusFilter}
+                onChange={(value) =>
+                  setStatusFilter(
+                    value === 'disabled' ? 'disabled' : value === 'active' ? 'active' : 'all'
+                  )
+                }
+                className="w-full sm:w-40"
+              >
+                <Select.Trigger>
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <Select.Popover>
+                  <ListBox>
+                    <ListBox.Item id="all">All schedules</ListBox.Item>
+                    <ListBox.Item id="active">Active</ListBox.Item>
+                    <ListBox.Item id="disabled">Paused</ListBox.Item>
+                  </ListBox>
+                </Select.Popover>
+              </Select>
+            </ListToolbar>
             {filteredItems.length > 0 ? (
               <div className="flex min-h-12 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
                 <Checkbox
@@ -1104,7 +1097,7 @@ export default function WatchlistPage() {
                   const canManageItemAccess = canManageAccess(item);
                   const imageRef = `${item.image_name}:${item.image_tag}`;
                   const { host, name } = splitImageRef(item.image_name);
-                  const source = [host, reg?.name ?? (host ? '' : 'Direct image source')]
+                  const source = [host, reg?.name ?? (host ? '' : 'Docker Hub')]
                     .filter(Boolean)
                     .join(' · ');
                   const actions = [
@@ -1145,7 +1138,7 @@ export default function WatchlistPage() {
                   return (
                     <ResourceList.Item
                       key={item.id}
-                      tone={posture.tone === 'danger' ? 'danger' : 'default'}
+                      href={item.last_scan_id ? `/scans/details/${item.last_scan_id}` : undefined}
                       selected={selectedIds.has(item.id)}
                       media={
                         <Checkbox
@@ -1247,7 +1240,7 @@ export default function WatchlistPage() {
                   ) : null}
                   <div className="flex gap-3">
                     <FormField
-                      label="Image Name"
+                      label="Image name"
                       placeholder="nginx"
                       value={imageName}
                       onChange={(e) => setImageName(e.target.value)}
@@ -1520,7 +1513,7 @@ export default function WatchlistPage() {
                   <Modal.Icon className="bg-default text-foreground">
                     <BiometricAccessIcon size={18} />
                   </Modal.Icon>
-                  <Modal.Heading className="font-semibold">Manage Watchlist Access</Modal.Heading>
+                  <Modal.Heading className="font-semibold">Manage watchlist access</Modal.Heading>
                 </div>
                 <Modal.CloseTrigger className="text-muted-foreground hover:text-foreground dark:hover:text-foreground" />
               </Modal.Header>

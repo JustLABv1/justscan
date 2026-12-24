@@ -166,6 +166,7 @@ export function AutoTagsTab() {
 
         {!loading && !error && rules.length === 0 ? (
           <EmptyState
+            framed
             icon={<Tag01Icon size={20} />}
             title="No auto-tag rules yet"
             description="Rules tag new scans automatically when the image name matches a pattern such as nginx/*."

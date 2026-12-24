@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import { GitCompare, History } from 'lucide-react';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
@@ -13,15 +14,8 @@ import { listScans, type Scan } from '@/lib/api';
 import { labelFor, SCAN_PROVIDER_LABELS, splitImageRef } from '@/lib/labels';
 import { fullDate } from '@/lib/time';
 
-function findings(scan: Scan) {
-  return (
-    scan.critical_count +
-    scan.high_count +
-    scan.medium_count +
-    scan.low_count +
-    (scan.unknown_count ?? 0)
-  );
-}
+import { findings } from './scan-findings';
+const ScanFindingsChart = dynamic(() => import('./scan-findings-chart'));
 
 type Comparable = Pick<Scan, 'id' | 'created_at' | 'image_name' | 'image_tag' | 'status'>;
 export function useComparison() {
@@ -240,7 +234,7 @@ export function TagHistory({
     .filter((scan) => scan.status === 'completed')
     .slice(0, 20)
     .reverse();
-  const max = Math.max(1, ...finished.map(findings));
+
   return (
     <Sheet
       open
@@ -259,38 +253,7 @@ export function TagHistory({
           }
         />
         <Sheet.Body className="min-w-0! overflow-x-hidden p-0">
-          {finished.length > 0 && (
-            <div className="space-y-3 border-b p-4">
-              <div className="flex items-center justify-between text-sm font-medium">
-                Findings per scan
-                <span className="text-xs font-normal text-muted-foreground">
-                  {finished.length} completed
-                </span>
-              </div>
-              <div className="flex h-24 items-end gap-1" aria-label="Completed scans, oldest first">
-                {finished.map((scan) => (
-                  <Link
-                    key={scan.id}
-                    href={`/scans/details/${scan.id}`}
-                    title={`${fullDate(scan.created_at)} · ${findings(scan)} findings`}
-                    aria-label={`${fullDate(scan.created_at)} · ${findings(scan)} findings`}
-                    className="flex h-full flex-1 items-end justify-center hover:bg-muted/50"
-                  >
-                    <span
-                      className="w-full max-w-10 rounded-t-sm bg-primary/75"
-                      style={{ height: `${Math.max(2, (findings(scan) / max) * 100)}%` }}
-                    />
-                  </Link>
-                ))}
-              </div>
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>{fullDate(finished[0].created_at)}</span>
-                {finished.length > 1 && (
-                  <span>{fullDate(finished[finished.length - 1].created_at)}</span>
-                )}
-              </div>
-            </div>
-          )}
+          {finished.length >= 2 && <ScanFindingsChart scans={finished} />}
           <ul className="divide-y">
             {scans.map((scan, i) => {
               const previous = scans[i + 1];

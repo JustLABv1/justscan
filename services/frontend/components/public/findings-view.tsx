@@ -245,7 +245,7 @@ function FilterPopover({
       <Popover.Trigger>
         <Button variant="outline">
           <FilterHorizontalIcon size={15} />
-          Filter and sort
+          Filters
           {activeFilterCount > 0 ? (
             <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">
               {activeFilterCount}

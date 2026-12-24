@@ -17,8 +17,7 @@ import { humanize, splitImageRef, summarizeError } from '@/lib/labels';
 import { useToast } from '@/components/toast';
 import { useWorkScope } from '@/hooks/use-work-scope';
 import { Sheet } from '@/components/panelui/sheet';
-import { createPortal } from 'react-dom';
-import { Button, Spinner } from '@/components/ui';
+import { Button, ProgressBar, Spinner } from '@/components/ui';
 import { type StatusDotTone } from '@/components/ui/status-dot';
 import { ArrowUpRight, Check, ChevronRight, Minus, X } from 'lucide-react';
 import { Activity01Icon, Refresh01Icon } from 'hugeicons-react';
@@ -223,7 +222,6 @@ function BackgroundJobRow({
   const active = isBackgroundJobActive(job);
   const progressCurrent = Math.max(0, job.progress_current ?? 0);
   const progressTotal = Math.max(1, job.progress_total ?? 1);
-  const progressPercent = Math.min(100, (progressCurrent / progressTotal) * 100);
   const scanHref = scanDetailsHref(job);
   const { name, host } = jobHeading(job);
   const repeats = group.jobs.length;
@@ -267,19 +265,16 @@ function BackgroundJobRow({
 
         {active && hasProgress(job) ? (
           <div className="mt-2 flex items-center gap-2">
-            <div
-              role="progressbar"
+            <ProgressBar
               aria-label={`${job.title} progress`}
-              aria-valuemin={0}
-              aria-valuemax={progressTotal}
-              aria-valuenow={progressCurrent}
-              className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+              value={progressCurrent}
+              maxValue={progressTotal}
+              className="min-w-0 flex-1"
             >
-              <div
-                className="h-full rounded-full bg-primary transition-[width] duration-300"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
+              <ProgressBar.Track className="h-1">
+                <ProgressBar.Fill />
+              </ProgressBar.Track>
+            </ProgressBar>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
               {progressCurrent.toLocaleString()}/{progressTotal.toLocaleString()}
             </span>
@@ -354,68 +349,38 @@ function JobSection({
   );
 }
 
-function ActivityTrigger({
-  collapsed,
-  activeCount,
-  onPress,
-}: {
-  collapsed: boolean;
-  activeCount: number;
-  onPress: () => void;
-}) {
+function ActivityTrigger({ activeCount, onPress }: { activeCount: number; onPress: () => void }) {
   return (
-    <div className="relative w-full">
-      <Button
-        aria-label={
-          activeCount > 0
-            ? `Background processes, ${activeCount} active`
-            : 'Background processes, no active jobs'
-        }
-        className={
-          collapsed
-            ? 'relative w-full text-muted-foreground'
-            : 'w-full justify-start gap-2 text-muted-foreground hover:text-foreground'
-        }
-        isIconOnly={collapsed}
-        size="default"
-        onPress={onPress}
-        variant="ghost"
-      >
-        {activeCount > 0 ? (
+    <Button
+      aria-label={
+        activeCount > 0
+          ? `Background processes, ${activeCount} active`
+          : 'Background processes, no active jobs'
+      }
+      title="Background processes"
+      className="relative text-muted-foreground hover:text-foreground"
+      isIconOnly
+      onPress={onPress}
+      variant="ghost"
+    >
+      {activeCount > 0 ? (
+        <>
           <Spinner size="sm" aria-hidden />
-        ) : (
-          <Activity01Icon aria-hidden size={17} />
-        )}
-        {!collapsed ? (
-          <>
-            <span className="flex-1 text-left">Activity</span>
-            <span className="text-xs tabular-nums text-muted-foreground">
-              {activeCount > 0 ? `${activeCount} running` : 'Idle'}
-            </span>
-          </>
-        ) : null}
-      </Button>
-      {collapsed && activeCount > 0 ? (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold tabular-nums leading-none text-primary-foreground"
-        >
-          {activeCount > 9 ? '9+' : activeCount}
-        </span>
-      ) : null}
-    </div>
+          <span
+            aria-hidden
+            className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-xs font-semibold tabular-nums leading-none text-brand-foreground"
+          >
+            {activeCount > 9 ? '9+' : activeCount}
+          </span>
+        </>
+      ) : (
+        <Activity01Icon aria-hidden size={18} />
+      )}
+    </Button>
   );
 }
 
-export function BackgroundProcessCenter({
-  collapsed = false,
-  triggerContainer,
-  onOpen,
-}: {
-  collapsed?: boolean;
-  triggerContainer?: HTMLElement | null;
-  onOpen?: () => void;
-}) {
+export function BackgroundProcessCenter() {
   const workScope = useWorkScope();
   const scopeKey = workScope.kind === 'org' ? `org:${workScope.orgId}` : 'personal';
   const [jobs, setJobs] = useState<BackgroundJob[]>([]);
@@ -595,10 +560,8 @@ export function BackgroundProcessCenter({
 
   const trigger = (
     <ActivityTrigger
-      collapsed={collapsed}
       activeCount={activeCount}
       onPress={() => {
-        onOpen?.();
         setIsOpen(true);
         void loadJobs();
       }}
@@ -607,11 +570,7 @@ export function BackgroundProcessCenter({
 
   return (
     <>
-      {triggerContainer === undefined
-        ? trigger
-        : triggerContainer
-          ? createPortal(trigger, triggerContainer)
-          : null}
+      {trigger}
 
       <Sheet open={isOpen} onOpenChange={setIsOpen} side="right">
         <Sheet.Content className="sm:max-w-md">

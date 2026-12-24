@@ -196,7 +196,7 @@ const SEV_COLORS: Record<string, { bg: string; text: string; light: string }> = 
   CRITICAL: { bg: '#dc2626', text: '#fff', light: '#fef2f2' },
   HIGH: { bg: '#ea580c', text: '#fff', light: '#fff7ed' },
   MEDIUM: { bg: '#d97706', text: '#fff', light: '#fffbeb' },
-  LOW: { bg: '#2563eb', text: '#fff', light: '#eff6ff' },
+  LOW: { bg: '#64748b', text: '#fff', light: '#f1f5f9' },
   UNKNOWN: { bg: '#6b7280', text: '#fff', light: '#f9fafb' },
 };
 
@@ -205,7 +205,7 @@ const SEVERITY_DOT_COLORS: Record<string, string> = {
   CRITICAL: '#dc2626',
   HIGH: '#ea580c',
   MEDIUM: '#d97706',
-  LOW: '#2563eb',
+  LOW: '#64748b',
   UNKNOWN: '#6b7280',
 };
 const FILTER_TOGGLE_GROUPS: Array<{ label: string; rows: Array<[keyof Filters, string]> }> = [
@@ -613,7 +613,7 @@ function ReportFilterControls({
         onChange={(search) => onChange({ ...f, search })}
       >
         <Label className="text-xs font-semibold text-foreground">CVE, package, or title</Label>
-        <SearchField.Group className="border-border bg-white ">
+        <SearchField.Group>
           <SearchField.SearchIcon />
           <SearchField.Input
             className="text-foreground placeholder:text-muted-foreground"
@@ -632,30 +632,10 @@ function ReportFilterControls({
         onChange={(minCvss) => onChange({ ...f, minCvss })}
       >
         <Label className="text-xs font-semibold text-foreground">Minimum CVSS</Label>
-        <NumberField.Group className="border-border bg-white text-foreground">
-          <NumberField.DecrementButton className="text-foreground hover:bg-muted">
-            <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16">
-              <path
-                d="M3 8h10"
-                fill="none"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeWidth="1.75"
-              />
-            </svg>
-          </NumberField.DecrementButton>
-          <NumberField.Input className="text-foreground" />
-          <NumberField.IncrementButton className="text-foreground hover:bg-muted">
-            <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16">
-              <path
-                d="M3 8h10M8 3v10"
-                fill="none"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeWidth="1.75"
-              />
-            </svg>
-          </NumberField.IncrementButton>
+        <NumberField.Group>
+          <NumberField.DecrementButton />
+          <NumberField.Input />
+          <NumberField.IncrementButton />
         </NumberField.Group>
       </NumberField>
 
@@ -739,11 +719,11 @@ function FilterPanel({ f, onChange }: { f: Filters; onChange: (f: Filters) => vo
 
   return (
     <>
-      <aside className="report-filter-panel print:hidden rounded-xl border border-border bg-white p-4 shadow-lg">
+      <aside className="light report-filter-panel print:hidden rounded-xl border border-border bg-white p-4 shadow-lg">
         <ReportFilterControls f={f} onChange={onChange} />
       </aside>
 
-      <div className="report-filter-trigger print:hidden">
+      <div className="light report-filter-trigger print:hidden">
         <Button className="" variant="primary" onPress={drawer.open}>
           Filters
         </Button>
@@ -756,7 +736,7 @@ function FilterPanel({ f, onChange }: { f: Filters; onChange: (f: Filters) => vo
         variant="blur"
       >
         <DetailSheet.Content size="sm">
-          <DetailSheet.Dialog aria-label="Report filters" className="min-h-0">
+          <DetailSheet.Dialog aria-label="Report filters" className="light min-h-0 text-foreground">
             <DetailSheet.Header>
               <div>
                 <DetailSheet.Heading className="font-semibold text-foreground">
@@ -2538,7 +2518,7 @@ function PrintReport() {
                             scan.medium_count,
                             scan.low_count,
                           ].map((n, i) => {
-                            const colors = ['#dc2626', '#ea580c', '#d97706', '#2563eb'];
+                            const colors = ['#dc2626', '#ea580c', '#d97706', '#64748b'];
                             return (
                               <td
                                 key={i}

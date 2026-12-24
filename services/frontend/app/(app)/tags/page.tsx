@@ -8,6 +8,7 @@ import { FormAlert } from '@/components/ui/form-alert';
 import { FormField } from '@/components/ui/form-field';
 import { fieldSelectTriggerClassName } from '@/components/ui/form-styles';
 import { LoadableCollectionState } from '@/components/ui/loadable-collection-state';
+import { ListPanel, ListToolbar } from '@/components/ui/list-panel';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
 import { useClientAuth } from '@/hooks/use-client-auth';
@@ -49,7 +50,6 @@ import {
   useOverlayState,
 } from '@/components/ui';
 import { FilterChips } from '@/components/ui/filter-chips';
-import { pluralize } from '@/lib/labels';
 import {
   Delete01Icon,
   PencilEdit01Icon,
@@ -363,6 +363,7 @@ export default function TagsPage() {
         emptyState={
           <EmptyState
             icon={<Tag01Icon size={28} />}
+            framed
             title="No tags yet"
             steps={['Create a tag with a colour', 'Assign it to scans', 'Filter scans by tag']}
             description="Create color-coded tags to group and filter your scans. Tags can be assigned to any scan."
@@ -374,85 +375,66 @@ export default function TagsPage() {
         isEmpty={tags.length === 0}
         loading={loading}
         retry={() => void load()}
-        loadingFallback={
-          <ResourceGridSkeleton
-            count={8}
-            label="Loading tags"
-            className="sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
-          />
-        }
+        loadingFallback={<ResourceGridSkeleton count={8} label="Loading tags" />}
       >
-        <div className="space-y-4">
-          <Card className="gap-0 py-0">
-            <Card.Header className="space-y-3 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <FilterChips
-                  label="Sort tags"
-                  onSelect={(id) => {
-                    setSortBy(id as TagSort);
-                    setPage(1);
-                  }}
-                  items={[
-                    { id: 'name', label: 'By name', active: sortBy === 'name' },
-                    { id: 'owner', label: 'By owner', active: sortBy === 'owner' },
-                  ]}
-                />
-                <span className="text-sm text-muted-foreground">
-                  {filterQuery.trim()
-                    ? `${visibleTags.length.toLocaleString()} of ${pluralize(tags.length, 'tag')}`
-                    : pluralize(tags.length, 'tag')}
-                </span>
-              </div>
-              <SearchField name="tags-search" variant="secondary" className="w-full">
+        <ListPanel>
+          <ListToolbar
+            search={
+              <SearchField
+                value={filterQuery}
+                onChange={(value) => {
+                  setFilterQuery(value);
+                  setPage(1);
+                }}
+                name="tags-search"
+                variant="secondary"
+                className="w-full"
+              >
                 <SearchField.Group>
                   <SearchField.SearchIcon />
                   <SearchField.Input
                     aria-label="Filter tags"
                     placeholder="Filter tags by name or owner..."
-                    value={filterQuery}
-                    onChange={(event) => {
-                      setFilterQuery(event.target.value);
-                      setPage(1);
-                    }}
                   />
                   <SearchField.ClearButton />
                 </SearchField.Group>
               </SearchField>
-            </Card.Header>
-          </Card>
+            }
+            filters={
+              <FilterChips
+                label="Sort tags"
+                onSelect={(id) => {
+                  setSortBy(id as TagSort);
+                  setPage(1);
+                }}
+                items={[
+                  { id: 'name', label: 'By name', active: sortBy === 'name' },
+                  { id: 'owner', label: 'By owner', active: sortBy === 'owner' },
+                ]}
+              />
+            }
+          />
           {pagedTags.length === 0 ? (
-            <Card className="py-0">
-              <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
-                <p className="text-sm text-muted-foreground">No tags match your filter.</p>
-                <Button variant="secondary" size="sm" onPress={() => setFilterQuery('')}>
-                  Clear filter
-                </Button>
-              </div>
-            </Card>
+            <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
+              <p className="text-sm text-muted-foreground">No tags match your filter.</p>
+              <Button variant="secondary" size="sm" onPress={() => setFilterQuery('')}>
+                Clear filter
+              </Button>
+            </div>
           ) : (
-            <ResourceGrid
-              aria-label="Tags"
-              className="sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
-            >
+            <ResourceGrid aria-label="Tags">
               {pagedTags.map((tag) => (
                 <ResourceGrid.Card
                   key={tag.id}
                   media={
                     <span
                       aria-hidden="true"
-                      className="flex size-10 items-center justify-center rounded-xl ring-1 ring-inset"
-                      style={{
-                        backgroundColor: `color-mix(in oklab, ${tag.color} 18%, transparent)`,
-                        color: tag.color,
-                        // The ring picks up the tag colour so pale tags still read on dark cards.
-                        ['--tw-ring-color' as string]: `color-mix(in oklab, ${tag.color} 35%, transparent)`,
-                      }}
-                    >
-                      <Tag01Icon size={18} />
-                    </span>
+                      className="block size-3 rounded-full ring-1 ring-foreground/15 ring-inset"
+                      style={{ backgroundColor: tag.color }}
+                    />
                   }
                   title={tag.name}
-                  description={tagOwnerLabel(tag)}
+                  footer={tagOwnerLabel(tag)}
                   actions={
                     canManageTag(tag) || canMutateTag(tag) ? (
                       <RowActionsMenu
@@ -506,7 +488,7 @@ export default function TagsPage() {
             onPageChange={setPage}
             noun="tags"
           />
-        </div>
+        </ListPanel>
       </LoadableCollectionState>
 
       <Modal state={modal}>

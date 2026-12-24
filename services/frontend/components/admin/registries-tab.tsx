@@ -210,7 +210,7 @@ export function RegistriesTab() {
 
   async function handleDelete(id: string, registryName: string) {
     const ok = await confirm({
-      title: 'Delete Registry',
+      title: 'Delete registry',
       message: `Remove global registry "${registryName}"?`,
       confirmLabel: 'Delete',
       variant: 'danger',

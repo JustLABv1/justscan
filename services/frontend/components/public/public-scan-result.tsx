@@ -90,11 +90,11 @@ export function SeveritySummary({
           value={counts.critical}
           tone={counts.critical ? 'danger' : 'muted'}
         />
-        <StatStripItem label="High" value={counts.high} tone={counts.high ? 'warning' : 'muted'} />
+        <StatStripItem label="High" value={counts.high} tone={counts.high ? 'high' : 'muted'} />
         <StatStripItem
           label="Medium"
           value={counts.medium}
-          tone={counts.medium ? 'accent' : 'muted'}
+          tone={counts.medium ? 'medium' : 'muted'}
         />
         <StatStripItem label="Low" value={counts.low} tone={counts.low ? 'neutral' : 'muted'} />
       </StatStrip>

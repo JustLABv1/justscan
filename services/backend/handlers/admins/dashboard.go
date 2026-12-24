@@ -89,6 +89,16 @@ type adminVulnerabilityAccumulator struct {
 	unknown  int
 }
 
+// latestFinalizedScanIDs selects the newest scan with results for every image,
+// tag, platform and owner.
+func latestFinalizedScanIDs(db *bun.DB) *bun.SelectQuery {
+	return db.NewSelect().
+		TableExpr("scans").
+		ColumnExpr("DISTINCT ON (image_name, image_tag, COALESCE(platform, ''), owner_type, COALESCE(owner_user_id::text, ''), COALESCE(owner_org_id::text, '')) id").
+		Where("(status = ? OR (status = ? AND external_status = ?))", models.ScanStatusCompleted, models.ScanStatusFailed, models.ScanExternalStatusBlockedByXrayPolicy).
+		OrderExpr("image_name, image_tag, COALESCE(platform, ''), owner_type, COALESCE(owner_user_id::text, ''), COALESCE(owner_org_id::text, ''), created_at DESC, id DESC")
+}
+
 // GetDashboard returns a system-wide admin dashboard summary.
 func GetDashboard(c *gin.Context, db *bun.DB) {
 	ctx := c.Request.Context()
@@ -147,10 +157,12 @@ func GetDashboard(c *gin.Context, db *bun.DB) {
 		Unknown  int `bun:"unknown"`
 	}
 	var severity severityRow
+	// Count each image once, by its latest finished scan. Summing every scan
+	// would grow the totals with each re-scan of an unchanged image.
 	_ = db.NewSelect().
 		TableExpr("scans").
 		ColumnExpr("COALESCE(SUM(critical_count),0) AS critical, COALESCE(SUM(high_count),0) AS high, COALESCE(SUM(medium_count),0) AS medium, COALESCE(SUM(low_count),0) AS low, COALESCE(SUM(unknown_count),0) AS unknown").
-		Where("(status = ? OR (status = ? AND external_status = ?))", models.ScanStatusCompleted, models.ScanStatusFailed, models.ScanExternalStatusBlockedByXrayPolicy).
+		Where("id IN (?)", latestFinalizedScanIDs(db)).
 		Scan(ctx, &severity)
 	response.SeverityTotals["critical"] = severity.Critical
 	response.SeverityTotals["high"] = severity.High

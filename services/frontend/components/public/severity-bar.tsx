@@ -1,3 +1,4 @@
+import { ShareBar } from '@/components/ui/share-bars';
 import { cn } from '@/lib/utils';
 
 /**
@@ -17,28 +18,15 @@ export function SeverityBar({
   low: number;
   className?: string;
 }) {
-  const parts = [
-    { count: critical, className: 'bg-destructive' },
-    { count: high, className: 'bg-warning' },
-    { count: medium, className: 'bg-info' },
-    { count: low, className: 'bg-muted-foreground/40' },
-  ];
-  const total = parts.reduce((sum, part) => sum + part.count, 0);
-  if (total === 0) return null;
   return (
-    <span
-      aria-hidden
-      className={cn('flex h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-muted', className)}
-    >
-      {parts
-        .filter((part) => part.count > 0)
-        .map((part) => (
-          <span
-            key={part.className}
-            className={part.className}
-            style={{ width: `${(part.count / total) * 100}%` }}
-          />
-        ))}
-    </span>
+    <ShareBar
+      className={cn('w-24', className)}
+      parts={[
+        { key: 'critical', value: critical, color: 'var(--severity-critical)' },
+        { key: 'high', value: high, color: 'var(--severity-high)' },
+        { key: 'medium', value: medium, color: 'var(--severity-medium)' },
+        { key: 'low', value: low, color: 'var(--severity-low)' },
+      ]}
+    />
   );
 }

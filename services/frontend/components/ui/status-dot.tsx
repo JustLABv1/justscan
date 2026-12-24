@@ -2,8 +2,14 @@ import { cn } from '@/lib/utils';
 import { Badge as PanelBadge, type BadgeVariant } from '@/components/panelui/badge';
 
 export type StatusDotTone = 'danger' | 'warning' | 'success' | 'accent' | 'neutral' | 'muted';
+export type SeverityDotTone = 'critical' | 'high' | 'medium' | 'low' | 'unknown';
 
-const toneClassName: Record<StatusDotTone, string> = {
+const toneClassName: Record<StatusDotTone | SeverityDotTone, string> = {
+  critical: 'bg-severity-critical',
+  high: 'bg-severity-high',
+  medium: 'bg-severity-medium',
+  low: 'bg-severity-low',
+  unknown: 'bg-muted-foreground/40',
   danger: 'bg-danger',
   warning: 'bg-warning',
   success: 'bg-success',
@@ -17,7 +23,7 @@ export function StatusDot({
   tone = 'neutral',
   className,
 }: {
-  tone?: StatusDotTone;
+  tone?: StatusDotTone | SeverityDotTone;
   className?: string;
 }) {
   return (

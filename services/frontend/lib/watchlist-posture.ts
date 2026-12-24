@@ -86,7 +86,7 @@ export function getWatchlistPosture(item: WatchlistItem): WatchlistPosture {
     const count = item.intelligence_summary.changed_cve_count;
     return {
       kind: 'intelligence_pending',
-      label: 'CVE confirmation pending',
+      label: 'Re-scan recommended',
       description: `${count} CVE${count === 1 ? '' : 's'} changed; run the next scan to confirm posture`,
       tone: 'warning',
     };

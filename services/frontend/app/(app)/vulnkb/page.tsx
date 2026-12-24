@@ -3,7 +3,6 @@
 import { StatusAlert } from '@/components/ui/form-alert';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import {
-  CVSS_OPTIONS,
   PUBLISHED_OPTIONS,
   SEV_OPTIONS,
   VulnerabilityKBFilters,
@@ -11,11 +10,9 @@ import {
 import { VulnerabilityKBTable } from '@/components/vulnkb/vulnerability-kb-table';
 import { listKBEntries, type VulnKBEntry } from '@/lib/api';
 import { deferEffect } from '@/lib/defer-effect';
-import { pluralize } from '@/lib/labels';
 import { Card, Spinner } from '@/components/ui';
-import { InformationCircleIcon } from 'hugeicons-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useReducer, useRef } from 'react';
 
 const LIMIT = 10;
 
@@ -257,37 +254,29 @@ function VulnKBPageContent() {
   return (
     <PageContainer>
       <PageHeader
-        title="Vulnerability Knowledge Base"
-        description="Explore CVE records, source changes, and the exposure that is visible in your scans."
+        title="Vulnerabilities"
+        description="Look up a CVE: what it is, how it changed, and which of your scans contain it."
       />
 
       <Card className="gap-0 overflow-hidden py-0">
-        <Card.Header className="space-y-3 border-b p-4">
-          <div className="flex items-center justify-between gap-3">
-            <Card.Title>CVE intelligence</Card.Title>
-            <span className="text-xs text-muted-foreground">
-              {pluralize(state.total, 'matching record')}
-            </span>
-          </div>
-          <VulnerabilityKBFilters
-            queryInput={state.queryInput}
-            severity={state.severity}
-            minCvss={state.minCvss}
-            exploitOnly={state.exploitOnly}
-            publishedRange={state.publishedRange}
-            activeFilters={activeFilters}
-            onQueryInputChange={handleQueryInputChange}
-            onSeverityChange={handleSeverityChange}
-            onMinCvssChange={handleMinCvssChange}
-            onExploitChange={handleExploitChange}
-            onPublishedRangeChange={handlePublishedRangeChange}
-            onClearFilters={clearFilters}
-          />
-        </Card.Header>
+        <VulnerabilityKBFilters
+          queryInput={state.queryInput}
+          severity={state.severity}
+          minCvss={state.minCvss}
+          exploitOnly={state.exploitOnly}
+          publishedRange={state.publishedRange}
+          activeFilters={activeFilters}
+          onQueryInputChange={handleQueryInputChange}
+          onSeverityChange={handleSeverityChange}
+          onMinCvssChange={handleMinCvssChange}
+          onExploitChange={handleExploitChange}
+          onPublishedRangeChange={handlePublishedRangeChange}
+          onClearFilters={clearFilters}
+        />
         {state.error ? (
           <StatusAlert
             status="danger"
-            title="Vulnerability knowledge base failed to load"
+            title="Vulnerabilities could not be loaded"
             description={state.error}
           />
         ) : null}
@@ -303,10 +292,6 @@ function VulnKBPageContent() {
           onPageChange={goToPage}
         />
       </Card>
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <InformationCircleIcon size={13} />
-        Select a CVE to view its source timeline, references, and authorized scan exposure.
-      </p>
     </PageContainer>
   );
 }

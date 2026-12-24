@@ -11,9 +11,9 @@ import { FormAlert } from '@/components/ui/form-alert';
 import { FormField } from '@/components/ui/form-field';
 import { fieldSelectTriggerClassName } from '@/components/ui/form-styles';
 import { LoadableCollectionState } from '@/components/ui/loadable-collection-state';
+import { ListPanel, ListToolbar } from '@/components/ui/list-panel';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
-import { SurfaceIcon } from '@/components/ui/surface-icon';
 import { useClientAuth } from '@/hooks/use-client-auth';
 import { useOrgDirectory } from '@/hooks/use-org-name-map';
 import { useWorkScope } from '@/hooks/use-work-scope';
@@ -43,7 +43,6 @@ import { timeAgo } from '@/lib/time';
 import {
   Alert,
   Button,
-  Card,
   ListBox,
   Modal,
   DetailSheet,
@@ -437,7 +436,7 @@ export default function RegistriesPage() {
     <PageContainer>
       <PageHeader
         title="Registries"
-        description="Configure private Docker registries and choose the scan provider per registry."
+        description="Where private images come from and which scanner checks them."
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -447,7 +446,7 @@ export default function RegistriesPage() {
               isDisabled={!canMutateActiveScope}
               variant="primary"
             >
-              <PlusSignIcon size={15} /> Add Registry
+              <PlusSignIcon size={15} /> Add registry
             </Button>
           </div>
         }
@@ -457,11 +456,12 @@ export default function RegistriesPage() {
         emptyState={
           <EmptyState
             icon={<ServerStack01Icon size={28} />}
+            framed
             title="No registries configured"
             steps={['Add the registry URL', 'Pick Trivy or Xray', 'Scan private images from it']}
             description="Add a private Docker registry and choose the scanner that will evaluate images from it."
             action={
-              canMutateActiveScope ? { label: 'Add Registry', onClick: openCreate } : undefined
+              canMutateActiveScope ? { label: 'Add registry', onClick: openCreate } : undefined
             }
           />
         }
@@ -472,9 +472,27 @@ export default function RegistriesPage() {
         retry={() => void load()}
         loadingFallback={<ResourceGridSkeleton count={3} label="Loading registries" />}
       >
-        <div className="space-y-4">
-          <Card className="gap-0 py-0">
-            <Card.Header className="space-y-3 p-4">
+        <ListPanel>
+          <ListToolbar
+            search={
+              <SearchField
+                value={searchQuery}
+                onChange={(value) => setSearchQuery(value)}
+                name="registries-search"
+                variant="secondary"
+                className="w-full"
+              >
+                <SearchField.Group>
+                  <SearchField.SearchIcon />
+                  <SearchField.Input
+                    aria-label="Search registries"
+                    placeholder="Search registry, URL, or username..."
+                  />
+                  <SearchField.ClearButton />
+                </SearchField.Group>
+              </SearchField>
+            }
+            filters={
               <FilterChips
                 label="Registry scan provider"
                 items={providerSegments.map((segment) => ({
@@ -484,46 +502,26 @@ export default function RegistriesPage() {
                   active: providerFilter === segment.id,
                   onPress: () => setProviderFilter(segment.id),
                 }))}
-              >
-                {unhealthyCount > 0 ? (
-                  <span className="mr-3 inline-flex items-center gap-1.5">
-                    <StatusDot tone="danger" />
-                    {unhealthyCount} unhealthy
-                  </span>
-                ) : null}
-                {filteredRegistries.length} of {registries.length}
-              </FilterChips>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <SearchField name="registries-search" variant="secondary" className="w-full">
-                  <SearchField.Group>
-                    <SearchField.SearchIcon />
-                    <SearchField.Input
-                      aria-label="Search registries"
-                      value={searchQuery}
-                      onChange={(event) => setSearchQuery(event.target.value)}
-                      placeholder="Search registry, URL, or username..."
-                    />
-                    <SearchField.ClearButton />
-                  </SearchField.Group>
-                </SearchField>
-              </div>
-            </Card.Header>
-          </Card>
-          {filteredRegistries.length === 0 ? (
-            <Card>
-              <EmptyState
-                icon={<ServerStack01Icon size={28} />}
-                title="No registries match your filters"
-                description="Try a different search or provider filter."
-                action={{
-                  label: 'Clear filters',
-                  onClick: () => {
-                    setSearchQuery('');
-                    setProviderFilter('all');
-                  },
-                }}
               />
-            </Card>
+            }
+          >
+            {unhealthyCount > 0 ? (
+              <StatusTag tone="danger">{unhealthyCount} unhealthy</StatusTag>
+            ) : null}
+          </ListToolbar>
+          {filteredRegistries.length === 0 ? (
+            <EmptyState
+              icon={<ServerStack01Icon size={28} />}
+              title="No registries match your filters"
+              description="Try a different search or provider filter."
+              action={{
+                label: 'Clear filters',
+                onClick: () => {
+                  setSearchQuery('');
+                  setProviderFilter('all');
+                },
+              }}
+            />
           ) : (
             <ResourceGrid aria-label="Configured registries">
               {filteredRegistries.map((r) => {
@@ -535,12 +533,15 @@ export default function RegistriesPage() {
                   <ResourceGrid.Card
                     key={r.id}
                     className={hidden ? 'opacity-60' : undefined}
-                    tone={health === 'unhealthy' ? 'danger' : 'default'}
                     media={
-                      <SurfaceIcon
-                        icon={<ServerStack01Icon size={18} />}
-                        size="md"
-                        tone={health === 'unhealthy' ? 'danger' : 'default'}
+                      <StatusDot
+                        tone={
+                          health === 'healthy'
+                            ? 'success'
+                            : health === 'unhealthy'
+                              ? 'danger'
+                              : 'muted'
+                        }
                       />
                     }
                     title={r.name}
@@ -551,15 +552,6 @@ export default function RegistriesPage() {
                     }
                     footer={
                       <>
-                        <span className="min-w-0 truncate">
-                          {[
-                            labelFor(SCAN_PROVIDER_LABELS, r.scan_provider ?? 'trivy'),
-                            labelFor(AUTH_TYPE_LABELS, r.auth_type ?? 'none'),
-                            r.username,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </span>
                         <StatusLabel
                           className="shrink-0"
                           tone={
@@ -664,6 +656,15 @@ export default function RegistriesPage() {
                       )
                     }
                   >
+                    <span className="truncate">
+                      {[
+                        labelFor(SCAN_PROVIDER_LABELS, r.scan_provider ?? 'trivy'),
+                        labelFor(AUTH_TYPE_LABELS, r.auth_type ?? 'none'),
+                        r.username,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
                     {r.is_default ? (
                       <Chip color="accent" size="sm">
                         Default
@@ -688,7 +689,7 @@ export default function RegistriesPage() {
               })}
             </ResourceGrid>
           )}
-        </div>
+        </ListPanel>
       </LoadableCollectionState>
 
       <DetailSheet state={modal}>
@@ -698,7 +699,7 @@ export default function RegistriesPage() {
               <DetailSheet.Header>
                 <div className="min-w-0">
                   <DetailSheet.Heading>
-                    {editing ? 'Edit Registry' : 'Add Registry'}
+                    {editing ? 'Edit registry' : 'Add registry'}
                   </DetailSheet.Heading>
                   <p className="mt-1 text-sm text-muted-foreground">
                     Configure connectivity, scan behavior, and credentials in one place.
@@ -722,7 +723,7 @@ export default function RegistriesPage() {
                       <FormField
                         label="Name"
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="My Registry"
+                        placeholder="My registry"
                         required
                         value={name}
                         variant="secondary"
@@ -805,7 +806,7 @@ export default function RegistriesPage() {
                         />
                         <FormField
                           description="Optional repo prefix, for example docker-remote."
-                          label="Default Artifactory Repo"
+                          label="Default Artifactory repository"
                           onChange={(e) => setXrayRepository(e.target.value)}
                           placeholder="docker-remote"
                           value={xrayRepository}
@@ -914,7 +915,7 @@ export default function RegistriesPage() {
             <Modal.Dialog className="overflow-hidden">
               <Modal.Header className="border-b border-border px-6 py-4">
                 <Modal.Heading className="text-foreground font-semibold">
-                  Manage Registry Access
+                  Manage registry access
                 </Modal.Heading>
                 <Modal.CloseTrigger className="text-muted-foreground hover:text-foreground dark:hover:text-foreground" />
               </Modal.Header>

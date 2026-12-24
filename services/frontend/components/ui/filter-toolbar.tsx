@@ -24,7 +24,7 @@ export const filterDisclosureBodyClassName =
 
 export function FilterDisclosureTrigger({
   activeCount = 0,
-  label = 'More filters',
+  label = 'Filters',
 }: FilterDisclosureTriggerProps) {
   return (
     <Disclosure.Heading>

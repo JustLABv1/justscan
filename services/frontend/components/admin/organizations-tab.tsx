@@ -599,7 +599,7 @@ export function OrganizationsTab() {
                 </Modal.Header>
                 <Modal.Body className="space-y-4">
                   <TextField value={newInviteEmail} onChange={setNewInviteEmail} type="email">
-                    <Label className="mb-1.5 text-sm font-medium">Email</Label>
+                    <Label className="text-sm font-medium">Email</Label>
                     <Input className="w-full" variant="secondary" placeholder="user@example.com" />
                   </TextField>
                   <div className="space-y-1.5">
@@ -655,7 +655,7 @@ export function OrganizationsTab() {
                 </Modal.Header>
                 <Modal.Body>
                   <TextField value={newTokenDescription} onChange={setNewTokenDescription}>
-                    <Label className="mb-1.5 text-sm font-medium">Description</Label>
+                    <Label className="text-sm font-medium">Description</Label>
                     <Input className="w-full" variant="secondary" placeholder="CI token" />
                   </TextField>
                 </Modal.Body>

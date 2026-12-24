@@ -36,6 +36,8 @@ type ArtifactSummary struct {
 	HighCount            int                           `json:"high_count"`
 	MediumCount          int                           `json:"medium_count"`
 	LowCount             int                           `json:"low_count"`
+	UnknownCount         int                           `json:"unknown_count"`
+	PolicyFailed         bool                          `json:"policy_failed"`
 	ComplianceSummary    *models.ScanComplianceSummary `json:"compliance_summary,omitempty"`
 	IntelligenceSummary  *models.IntelligenceSummary   `json:"intelligence_summary,omitempty"`
 	Tags                 []models.Tag                  `json:"tags,omitempty"`
@@ -49,21 +51,13 @@ type ArtifactFilterOptions struct {
 	HasPolicyFail bool     `json:"has_policy_fail"`
 }
 
-func artifactPolicyWhere(raw string, orgID uuid.UUID, scoped bool) (string, []interface{}) {
-	if strings.TrimSpace(raw) != "fail" || !scoped {
-		return "1=1", nil
-	}
-
-	return "EXISTS (SELECT 1 FROM compliance_results cr WHERE cr.scan_id::text = l.latest_scan_id AND cr.org_id = ? AND cr.status = 'fail')", []interface{}{orgID}
-}
-
 func loadArtifactFilterOptions(
 	ctx context.Context,
 	db *bun.DB,
 	baseQuery string,
 	baseArgs []interface{},
-	orgID uuid.UUID,
-	orgScoped bool,
+	policyFailed string,
+	policyFailedArgs []interface{},
 ) (ArtifactFilterOptions, error) {
 	options := ArtifactFilterOptions{Statuses: []string{}}
 
@@ -98,20 +92,29 @@ FROM latest l`, baseArgs...)
 	}
 	sort.Strings(options.Statuses)
 
-	if !orgScoped {
-		return options, nil
-	}
-	if err := db.QueryRowContext(ctx, baseQuery+`
-SELECT EXISTS (
-    SELECT 1
-    FROM latest l
-    JOIN compliance_results cr ON cr.scan_id::text = l.latest_scan_id
-    WHERE cr.org_id = ? AND cr.status = 'fail'
-)`, append(append([]interface{}{}, baseArgs...), orgID)...).Scan(&options.HasPolicyFail); err != nil {
+	if err := db.QueryRowContext(ctx, baseQuery+"SELECT EXISTS (SELECT 1 FROM latest l WHERE "+policyFailed+")",
+		append(append([]interface{}{}, baseArgs...), policyFailedArgs...)...).Scan(&options.HasPolicyFail); err != nil {
 		return options, err
 	}
 
 	return options, nil
+}
+
+// artifactOrder maps the sort parameter to a fixed ORDER BY clause. Scans that
+// are still running stay on top in every order.
+func artifactOrder(raw string) string {
+	const active = "CASE WHEN l.latest_status IN ('pending', 'queued', 'running') THEN 0 ELSE 1 END, "
+	const newest = "l.latest_scan_at DESC, l.latest_scan_id DESC"
+	switch raw {
+	case "image_asc":
+		return active + "l.image_name ASC, l.image_tag ASC"
+	case "scan_count_desc":
+		return active + "l.scan_count DESC, " + newest
+	case "risk_desc":
+		return active + "l.critical_count DESC, l.high_count DESC, l.medium_count DESC, l.low_count DESC, l.unknown_count DESC, " + newest
+	default:
+		return active + newest
+	}
 }
 
 // ListScanArtifacts returns one current row per image name and tag pair.
@@ -174,7 +177,12 @@ func ListScanArtifacts(db *bun.DB) gin.HandlerFunc {
 			criticalWhere = "l.critical_count = 0"
 		}
 		scopedOrgID, orgScoped := scopedOrgIDFromRequest(c)
-		policyWhere, policyArgs := artifactPolicyWhere(c.Query("policy"), scopedOrgID, orgScoped)
+		policyFailed, policyFailedArgs := policyFailureCondition("l.latest_scan_id", "l.latest_external_status", scopedOrgID, orgScoped, isAdmin, accessibleOrgIDs)
+		policyWhere := "1=1"
+		var policyArgs []interface{}
+		if strings.TrimSpace(c.Query("policy")) == "fail" {
+			policyWhere, policyArgs = policyFailed, policyFailedArgs
+		}
 		intelligenceWhere := "1=1"
 		var intelligenceArgs []interface{}
 		if intelligence := strings.ToLower(strings.TrimSpace(c.Query("intelligence"))); intelligence != "" {
@@ -204,6 +212,7 @@ WITH ranked AS (
         s.high_count,
         s.medium_count,
         s.low_count,
+        s.unknown_count,
         COUNT(*) OVER (PARTITION BY s.image_name, s.image_tag) AS scan_count,
         ROW_NUMBER() OVER (
             PARTITION BY s.image_name, s.image_tag
@@ -217,7 +226,7 @@ WITH ranked AS (
 `
 
 		filterOptions, err := loadArtifactFilterOptions(
-			c.Request.Context(), db, baseQuery, baseArgs, scopedOrgID, orgScoped,
+			c.Request.Context(), db, baseQuery, baseArgs, policyFailed, policyFailedArgs,
 		)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load artifact filter options"})
@@ -255,15 +264,15 @@ SELECT
     l.critical_count,
     l.high_count,
     l.medium_count,
-    l.low_count
+    l.low_count,
+    l.unknown_count,
+    ` + policyFailed + ` AS policy_failed
 FROM latest l
 WHERE ` + latestStatusWhere + ` AND ` + criticalWhere + ` AND ` + policyWhere + ` AND ` + intelligenceWhere + `
-ORDER BY
-    CASE WHEN l.latest_status IN ('pending', 'queued', 'running') THEN 0 ELSE 1 END,
-    l.latest_scan_at DESC,
-    l.latest_scan_id DESC
+ORDER BY ` + artifactOrder(c.Query("sort")) + `
 LIMIT ? OFFSET ?`
 		dataArgs := append([]interface{}{}, baseArgs...)
+		dataArgs = append(dataArgs, policyFailedArgs...)
 		dataArgs = append(dataArgs, latestStatusArgs...)
 		dataArgs = append(dataArgs, policyArgs...)
 		dataArgs = append(dataArgs, intelligenceArgs...)
@@ -295,6 +304,8 @@ LIMIT ? OFFSET ?`
 				&artifact.HighCount,
 				&artifact.MediumCount,
 				&artifact.LowCount,
+				&artifact.UnknownCount,
+				&artifact.PolicyFailed,
 			); err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to scan artifact row"})
 				return

@@ -1,7 +1,7 @@
 'use client';
 
 import { StatusTag, toneFromChipColor } from '@/components/ui/status-dot';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, Maximize, Minimize } from 'lucide-react';
 
 import type { SBOMComponent, SBOMComponentDetail, SBOMGraph, Vulnerability } from '@/lib/api';
 import {
@@ -18,7 +18,6 @@ import * as dagre from '@dagrejs/dagre';
 import {
   Button,
   Card,
-  Checkbox,
   Popover,
   Tabs,
   Tooltip,
@@ -153,13 +152,24 @@ export function SBOMWorkspace({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [selected, setSelected] = useState<SBOMComponentDetail | null>(null);
+  const drawer = useOverlayState();
+  const [license, setLicense] = useState('all');
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    if (!fullscreen) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !drawer.isOpen) setFullscreen(false);
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [fullscreen, drawer.isOpen]);
   const [ecosystem, setEcosystem] = useState('all');
   const [vulnerableOnly, setVulnerableOnly] = useState(false);
   const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>({
     column: 'package',
     direction: 'ascending',
   });
-  const drawer = useOverlayState();
+
   const handledFocusRequestRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -211,10 +221,16 @@ export function SBOMWorkspace({
       ].sort(),
     [components]
   );
+  const licenses = useMemo(
+    () => Array.from(new Set(components.flatMap(licenseNames))).sort(),
+    [components]
+  );
+  const vulnerableCount = components.filter((item) => (item.vulnerability_count ?? 0) > 0).length;
   const visibleComponents = useMemo(() => {
     const filtered = components.filter(
       (component) =>
         (ecosystem === 'all' || (component.ecosystem || component.type) === ecosystem) &&
+        (license === 'all' || licenseNames(component).includes(license)) &&
         (!vulnerableOnly || (component.vulnerability_count ?? 0) > 0)
     );
     return [...filtered].sort((first, second) => {
@@ -231,7 +247,7 @@ export function SBOMWorkspace({
       });
       return sortDescriptor.direction === 'descending' ? -comparison : comparison;
     });
-  }, [components, ecosystem, vulnerableOnly, sortDescriptor]);
+  }, [components, ecosystem, license, vulnerableOnly, sortDescriptor]);
   const inventoryRows = useMemo(() => {
     const occurrences = new Map<string, number>();
     return visibleComponents.map((component) => {
@@ -320,6 +336,7 @@ export function SBOMWorkspace({
   const flow = useMemo(() => graphLayout(graph, openComponent), [graph, openComponent]);
 
   function selectView(nextView: View) {
+    setFullscreen(false);
     if (nextView !== 'inventory') setGraphLoading(true);
     setView(nextView);
   }
@@ -329,14 +346,21 @@ export function SBOMWorkspace({
       {document?.diagnostic ? (
         <StatusAlert status="warning" description={document.diagnostic} />
       ) : null}
-      <Card className="overflow-hidden gap-0 py-0">
+      <Card
+        className={
+          fullscreen
+            ? 'fixed inset-0 z-40 gap-0 overflow-auto rounded-none bg-background py-0'
+            : 'overflow-hidden gap-0 py-0'
+        }
+      >
         <div className="border-b border-border p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-medium">Packages &amp; SBOM</h2>
                 <span className="text-xs tabular-nums text-muted-foreground">
-                  {total.toLocaleString()} packages
+                  {total.toLocaleString()} packages · {vulnerableCount.toLocaleString()} vulnerable
+                  · {ecosystems.length} ecosystems
                 </span>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -361,6 +385,17 @@ export function SBOMWorkspace({
                   <Tabs.Panel key={item} id={item} className="hidden" />
                 ))}
               </Tabs>
+              {view === 'graph' && graphAvailable && (
+                <Button
+                  aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen graph'}
+                  title={fullscreen ? 'Exit fullscreen' : 'Fullscreen graph'}
+                  variant="ghost"
+                  size="icon-sm"
+                  onPress={() => setFullscreen((value) => !value)}
+                >
+                  {fullscreen ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
+                </Button>
+              )}
               {downloadHref && document ? (
                 <Tooltip>
                   <Tooltip.Trigger>
@@ -396,13 +431,20 @@ export function SBOMWorkspace({
                   <SearchField.ClearButton />
                 </SearchField.Group>
               </SearchField>
+              <Button
+                variant={vulnerableOnly ? 'secondary' : 'outline'}
+                aria-pressed={vulnerableOnly}
+                onPress={() => setVulnerableOnly((value) => !value)}
+              >
+                Vulnerable packages · {vulnerableCount}
+              </Button>
               <Popover>
                 <Popover.Trigger>
                   <Button variant="outline">
                     <FilterIcon size={15} />
                     Filters
-                    {ecosystem !== 'all' || vulnerableOnly
-                      ? ` (${Number(ecosystem !== 'all') + Number(vulnerableOnly)})`
+                    {ecosystem !== 'all' || license !== 'all'
+                      ? ` (${Number(ecosystem !== 'all') + Number(license !== 'all')})`
                       : ''}
                   </Button>
                 </Popover.Trigger>
@@ -413,13 +455,13 @@ export function SBOMWorkspace({
                 >
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-medium">Package filters</h3>
-                    {ecosystem !== 'all' || vulnerableOnly ? (
+                    {ecosystem !== 'all' || license !== 'all' ? (
                       <Button
                         size="sm"
                         variant="ghost"
                         onPress={() => {
                           setEcosystem('all');
-                          setVulnerableOnly(false);
+                          setLicense('all');
                         }}
                       >
                         Reset
@@ -451,12 +493,31 @@ export function SBOMWorkspace({
                       </ListBox>
                     </Select.Popover>
                   </Select>
-                  <Checkbox isSelected={vulnerableOnly} onChange={setVulnerableOnly}>
-                    <Checkbox.Control>
-                      <Checkbox.Indicator />
-                    </Checkbox.Control>
-                    <span>Vulnerable packages only</span>
-                  </Checkbox>
+                  <Select
+                    aria-label="Filter by license"
+                    value={license}
+                    onChange={(value) => setLicense(String(value ?? 'all'))}
+                    className="w-full"
+                    variant="secondary"
+                  >
+                    <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                      License
+                    </Label>
+                    <Select.Trigger>
+                      <Select.Value />
+                      <Select.Indicator />
+                    </Select.Trigger>
+                    <Select.Popover>
+                      <ListBox>
+                        <ListBox.Item id="all">All licenses</ListBox.Item>
+                        {licenses.map((item) => (
+                          <ListBox.Item key={item} id={item}>
+                            {item}
+                          </ListBox.Item>
+                        ))}
+                      </ListBox>
+                    </Select.Popover>
+                  </Select>
                 </Popover.Content>
               </Popover>
             </div>
@@ -563,11 +624,6 @@ export function SBOMWorkspace({
                                   <span className="min-w-0 w-full">
                                     <span className="block truncate font-medium">
                                       {packageLabel(component)}
-                                    </span>
-                                    <span className="block truncate font-mono text-xs text-muted-foreground">
-                                      {component.package_url ||
-                                        component.bom_ref ||
-                                        'No package URL'}
                                     </span>
                                   </span>
                                 </Button>
@@ -683,7 +739,13 @@ export function SBOMWorkspace({
               </div>
             ) : (
               <>
-                <div className="h-[min(65vh,680px)] min-h-[420px]">
+                <div
+                  className={
+                    fullscreen
+                      ? 'h-[calc(100dvh-7rem)] min-h-96'
+                      : 'h-[min(72vh,840px)] min-h-[420px]'
+                  }
+                >
                   <ReactFlow
                     nodes={flow.nodes}
                     edges={flow.edges}
@@ -902,4 +964,8 @@ function TreeNode({
         : null}
     </div>
   );
+}
+
+function licenseNames(item: SBOMComponent): string[] {
+  return item.licenses?.length ? item.licenses : [item.license || 'Unspecified'];
 }

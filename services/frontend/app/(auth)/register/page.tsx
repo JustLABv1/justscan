@@ -52,7 +52,7 @@ export default function RegisterPage() {
             href="/login"
             className="font-medium text-primary transition-colors hover:opacity-80"
           >
-            Sign In
+            Sign in
           </Link>
         </>
       }
@@ -97,7 +97,7 @@ export default function RegisterPage() {
               value={password}
             />
             <Button className="auth-card-submit" fullWidth isPending={loading} type="submit">
-              {loading ? 'Creating Account…' : 'Create Account'}
+              {loading ? 'Creating account…' : 'Create account'}
             </Button>
           </Form>
         </>

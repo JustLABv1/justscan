@@ -28,7 +28,6 @@ import {
 import { StatStrip, StatStripItem } from '@/components/ui/stat-strip';
 import { StatusTag, type StatusDotTone } from '@/components/ui/status-dot';
 import {
-  ArrowLeft01Icon,
   CopyLinkIcon,
   FileValidationIcon,
   MoreVerticalIcon,
@@ -251,7 +250,7 @@ export default function HelmRunDetailPage() {
         <PageHeader
           title="Helm run"
           description="Invalid Helm run ID."
-          breadcrumbs={[{ label: 'Helm', href: '/helm' }, { label: 'Run' }]}
+          breadcrumbs={[{ label: 'Helm charts', href: '/helm' }, { label: 'Run' }]}
         />
         <Alert status="danger">
           <Alert.Indicator />
@@ -270,13 +269,23 @@ export default function HelmRunDetailPage() {
         title={latestRun?.chart_name || displayUrl || 'Helm run'}
         titleCom={latestRun ? <StatusTag>{isOCI ? 'OCI' : 'HTTP'}</StatusTag> : null}
         description={displayUrl || 'Loading Helm run details.'}
-        breadcrumbs={[{ label: 'Helm', href: '/helm' }, { label: latestRun?.chart_name || 'Run' }]}
+        breadcrumbs={[
+          { label: 'Helm charts', href: '/helm' },
+          { label: latestRun?.chart_name || 'Run' },
+        ]}
+        meta={
+          latestRun ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {latestRun.chart_version ? <StatusTag>v{latestRun.chart_version}</StatusTag> : null}
+              {latestRun.platform ? <StatusTag>{latestRun.platform}</StatusTag> : null}
+              <span title={fullDate(latestRun.created_at)}>
+                Started {timeAgo(latestRun.created_at)}
+              </span>
+            </div>
+          ) : null
+        }
         actions={
           <div className="flex items-center gap-2 flex-wrap justify-end">
-            <Button type="button" variant="secondary" onPress={() => router.push('/helm')}>
-              <ArrowLeft01Icon size={15} />
-              Back
-            </Button>
             <Dropdown>
               <Dropdown.Trigger
                 aria-label="Open Helm run actions"
@@ -367,35 +376,6 @@ export default function HelmRunDetailPage() {
         }
       />
 
-      <Card>
-        <Card.Content className="gap-3">
-          <div className="flex items-start gap-2.5">
-            <PackageIcon size={20} className="shrink-0" />
-            <div className="min-w-0">
-              <p
-                className="truncate text-sm font-semibold"
-                title={latestRun?.chart_name || chartUrl}
-              >
-                {latestRun?.chart_name || displayUrl || 'Helm run'}
-              </p>
-              <p className="mt-1 truncate text-xs text-muted-foreground" title={chartUrl}>
-                {displayUrl}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
-            {latestRun?.chart_version && <StatusTag>v{latestRun.chart_version}</StatusTag>}
-            {latestRun?.platform && <StatusTag>{latestRun.platform}</StatusTag>}
-            {latestRun?.created_at && (
-              <span title={fullDate(latestRun.created_at)}>
-                Started {timeAgo(latestRun.created_at)}
-              </span>
-            )}
-          </div>
-        </Card.Content>
-      </Card>
-
       {!loading && latestScans.length > 0 && (
         <StatStrip>
           <StatStripItem label="Images" value={totalImages} />
@@ -403,11 +383,11 @@ export default function HelmRunDetailPage() {
           {pending > 0 && <StatStripItem label="Running" value={pending} tone="accent" />}
           {failed > 0 && <StatStripItem label="Failed" value={failed} tone="danger" />}
           {totalCritical > 0 && (
-            <StatStripItem label="Critical" value={totalCritical} tone="danger" />
+            <StatStripItem label="Critical" value={totalCritical} tone="critical" />
           )}
-          {totalHigh > 0 && <StatStripItem label="High" value={totalHigh} tone="warning" />}
-          {totalMedium > 0 && <StatStripItem label="Medium" value={totalMedium} tone="warning" />}
-          {totalLow > 0 && <StatStripItem label="Low" value={totalLow} tone="accent" />}
+          {totalHigh > 0 && <StatStripItem label="High" value={totalHigh} tone="high" />}
+          {totalMedium > 0 && <StatStripItem label="Medium" value={totalMedium} tone="medium" />}
+          {totalLow > 0 && <StatStripItem label="Low" value={totalLow} tone="low" />}
           {totalCritical === 0 && totalHigh === 0 && completed > 0 && (
             <StatStripItem label="Vulnerabilities" value="Clean" tone="success" />
           )}

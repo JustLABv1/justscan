@@ -142,6 +142,16 @@ function Backdrop({
     </PanelDialog>
   );
 }
+/** A sheet opened by its own `isOpen` works without a surrounding `DetailSheet`. */
+function SheetBackdrop(props: BackdropProps) {
+  const overlay = React.useContext(OverlayContext);
+  if (overlay?.kind === 'sheet') return <Backdrop {...props} />;
+  return (
+    <Root kind="sheet" isOpen={props.isOpen} onOpenChange={props.onOpenChange}>
+      <Backdrop {...props} />
+    </Root>
+  );
+}
 function Container({
   className = '',
   size = 'md',
@@ -249,7 +259,8 @@ function Header({ className, ...props }: React.ComponentProps<typeof DialogHeade
   return <DialogHeader className={cn('relative pe-14', className)} {...props} />;
 }
 function SheetHeadingHeader({ className, ...props }: React.ComponentProps<typeof SheetHeader>) {
-  return <SheetHeader className={cn('relative pe-14', className)} {...props} />;
+  // The close button sits in the corner, so it must not turn the header into PanelUI's grid.
+  return <SheetHeader className={cn('relative flex! pe-14', className)} {...props} />;
 }
 function CloseTrigger({ className, children, ...props }: React.ComponentProps<typeof DialogClose>) {
   return (
@@ -309,7 +320,7 @@ export const DetailSheet = Object.assign(
     return <Root {...props} kind="sheet" />;
   },
   {
-    Backdrop,
+    Backdrop: SheetBackdrop,
     Container,
     Content: Container,
     Dialog: SheetDialog,

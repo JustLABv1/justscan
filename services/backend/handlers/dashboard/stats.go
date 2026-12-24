@@ -20,6 +20,7 @@ type statsResult struct {
 	TotalScans      int                  `json:"total_scans"`
 	StatusCounts    map[string]int       `json:"status_counts"`
 	SeverityTotals  map[string]int       `json:"severity_totals"`
+	SeverityImages  int                  `json:"severity_images"`
 	AttentionScans  []models.Scan        `json:"attention_scans"`
 	RecentScans     []models.Scan        `json:"recent_scans"`
 	TopImages       []topImage           `json:"top_images"`
@@ -121,19 +122,21 @@ func GetStats(db *bun.DB) gin.HandlerFunc {
 			result.Operations.IntelligencePendingCount = intelligenceCounts.Pending
 		}
 
-		// Severity totals across scans with finalized findings.
+		// Current severity totals: only the latest scan with findings of each image
+		// counts, so rescanning an image does not inflate the numbers.
 		type severityRow struct {
 			Critical int `bun:"critical"`
 			High     int `bun:"high"`
 			Medium   int `bun:"medium"`
 			Low      int `bun:"low"`
 			Unknown  int `bun:"unknown"`
+			Images   int `bun:"images"`
 		}
 		var sev severityRow
 		severityQuery := db.NewSelect().
 			TableExpr("scans").
-			ColumnExpr("COALESCE(SUM(critical_count),0) AS critical, COALESCE(SUM(high_count),0) AS high, COALESCE(SUM(medium_count),0) AS medium, COALESCE(SUM(low_count),0) AS low, COALESCE(SUM(unknown_count),0) AS unknown").
-			Where("(status = ? OR (status = ? AND external_status = ?))", models.ScanStatusCompleted, models.ScanStatusFailed, models.ScanExternalStatusBlockedByXrayPolicy)
+			ColumnExpr("COALESCE(SUM(critical_count),0) AS critical, COALESCE(SUM(high_count),0) AS high, COALESCE(SUM(medium_count),0) AS medium, COALESCE(SUM(low_count),0) AS low, COALESCE(SUM(unknown_count),0) AS unknown, COUNT(*) AS images").
+			Where("id IN (?)", latestFinalizedScanIDsQuery(c, db, userID, isAdmin, accessibleOrgIDs))
 		severityQuery = authz.ApplyOwnershipVisibility(severityQuery, "", "user_id", "owner_user_id", "owner_org_id", "org_scans", "scan_id", userID, isAdmin, accessibleOrgIDs)
 		severityQuery = authz.ApplyWorkspaceScope(c, severityQuery, "", "owner_user_id", "owner_org_id", "org_scans", "scan_id", userID)
 		severityQuery.Scan(ctx, &sev) //nolint:errcheck
@@ -142,6 +145,7 @@ func GetStats(db *bun.DB) gin.HandlerFunc {
 		result.SeverityTotals["medium"] = sev.Medium
 		result.SeverityTotals["low"] = sev.Low
 		result.SeverityTotals["unknown"] = sev.Unknown
+		result.SeverityImages = sev.Images
 
 		// Attention scans back the dashboard's current scan-activity view and are
 		// broader than the compact recent-scans list.
@@ -464,6 +468,14 @@ func latestVisibleScanIDsQuery(c *gin.Context, db *bun.DB, userID uuid.UUID, isA
 	q = authz.ApplyOwnershipVisibility(q, alias, "user_id", "owner_user_id", "owner_org_id", "org_scans", "scan_id", userID, isAdmin, accessibleOrgIDs)
 	q = authz.ApplyWorkspaceScope(c, q, alias, "owner_user_id", "owner_org_id", "org_scans", "scan_id", userID)
 	return q
+}
+
+// latestFinalizedScanIDsQuery skips failed and running scans, so an image keeps
+// its last known findings until a newer scan produces results.
+func latestFinalizedScanIDsQuery(c *gin.Context, db *bun.DB, userID uuid.UUID, isAdmin bool, accessibleOrgIDs []uuid.UUID) *bun.SelectQuery {
+	const alias = "latest_finalized_scan"
+	return latestVisibleScanIDsQuery(c, db, userID, isAdmin, accessibleOrgIDs, alias).
+		Where("("+alias+".status = ? OR ("+alias+".status = ? AND "+alias+".external_status = ?))", models.ScanStatusCompleted, models.ScanStatusFailed, models.ScanExternalStatusBlockedByXrayPolicy)
 }
 
 func scopedOrgID(scope string) (uuid.UUID, bool) {

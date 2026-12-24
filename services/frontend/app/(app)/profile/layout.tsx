@@ -1,39 +1,26 @@
 'use client';
 
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
-import { PageTabs } from '@/components/ui/page-tabs';
-import { Settings01Icon } from 'hugeicons-react';
 import { usePathname } from 'next/navigation';
 
-const profileNavItems = [
-  {
-    href: '/profile',
-    label: 'Profile',
-    description: 'Identity, personal details, and password controls.',
+const SECTIONS: Record<string, { title: string; description: string }> = {
+  '/profile': { title: 'Profile', description: 'Your name, account details, and password.' },
+  '/profile/tokens': {
+    title: 'API tokens',
+    description: 'Personal access for scripts and the JustScan CLI.',
   },
-  {
-    href: '/profile/tokens',
-    label: 'API tokens',
-    description: 'Personal automation access for scripts and integrations.',
+  '/profile/notifications': {
+    title: 'Notifications',
+    description: 'Where JustScan sends your alerts, and which ones.',
   },
-  {
-    href: '/profile/notifications',
-    label: 'Notifications',
-    description: 'Routing rules, delivery channels, and alert history.',
-  },
-];
+};
 
 export default function ProfileLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
+  const section = SECTIONS[usePathname()] ?? SECTIONS['/profile'];
 
   return (
     <PageContainer size="narrow">
-      <PageHeader
-        title="Account settings"
-        icon={<Settings01Icon size={16} />}
-        description="Manage your profile, personal access, and notification behavior."
-      />
-      <PageTabs currentPath={pathname} items={profileNavItems} />
+      <PageHeader title={section.title} description={section.description} />
       <div className="min-w-0">{children}</div>
     </PageContainer>
   );

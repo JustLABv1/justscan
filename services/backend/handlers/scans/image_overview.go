@@ -38,6 +38,7 @@ type ImageOverview struct {
 	HealthHighCount      int                         `json:"health_high_count"`
 	HealthMediumCount    int                         `json:"health_medium_count"`
 	HealthLowCount       int                         `json:"health_low_count"`
+	HealthUnknownCount   int                         `json:"health_unknown_count"`
 	HealthPolicyFailed   bool                        `json:"health_policy_failed"`
 	IntelligenceSummary  *models.IntelligenceSummary `json:"intelligence_summary,omitempty"`
 }
@@ -108,12 +109,7 @@ func ListScanImages(db *bun.DB) gin.HandlerFunc {
 		timeWhere, timeArgs := parseImageOverviewTime(c)
 
 		scopedOrgID, orgScoped := scopedOrgIDFromRequest(c)
-		policyExpression := "false"
-		policyArgs := []interface{}{}
-		if orgScoped {
-			policyExpression = "EXISTS (SELECT 1 FROM compliance_results cr WHERE cr.scan_id = l.scan_id AND cr.org_id = ? AND cr.status = 'fail')"
-			policyArgs = append(policyArgs, scopedOrgID)
-		}
+		policyExpression, policyArgs := policyFailureCondition("l.scan_id", "l.external_status", scopedOrgID, orgScoped, isAdmin, accessibleOrgIDs)
 
 		baseArgs := append([]interface{}{}, userArgs...)
 		baseArgs = append(baseArgs, scopeArgs...)
@@ -129,7 +125,7 @@ WITH visible AS (
     SELECT DISTINCT ON (image_name, image_tag)
         id AS scan_id, image_name, image_tag, status,
         COALESCE(external_status, '') AS external_status,
-        created_at, critical_count, high_count, medium_count, low_count
+        created_at, critical_count, high_count, medium_count, low_count, unknown_count
     FROM visible
     ORDER BY image_name, image_tag, created_at DESC, id DESC
 ), tagged AS (
@@ -180,7 +176,7 @@ WITH visible AS (
         h.scan_id AS health_scan_id, h.image_tag AS health_tag, h.status AS health_status,
         h.external_status AS health_external_status, h.critical_count AS health_critical_count,
         h.high_count AS health_high_count, h.medium_count AS health_medium_count,
-        h.low_count AS health_low_count, h.policy_failed AS health_policy_failed,
+        h.low_count AS health_low_count, h.unknown_count AS health_unknown_count, h.policy_failed AS health_policy_failed,
         h.health_row
     FROM tagged h
     JOIN counts c ON c.image_name = h.image_name
@@ -198,7 +194,7 @@ WITH visible AS (
 			criticalWhere = "health_critical_count = 0"
 		}
 		policyWhere := "1=1"
-		if c.Query("policy") == "fail" && orgScoped {
+		if c.Query("policy") == "fail" {
 			policyWhere = "health_policy_failed = true"
 		}
 		intelligenceWhere := "1=1"
@@ -213,10 +209,8 @@ WITH visible AS (
 			intelligenceArgs = conditionArgs
 		}
 		args := append([]interface{}{}, baseArgs...)
-		// policyExpression appears three times in the CTE whenever organization policy is enabled.
-		if orgScoped {
-			args = append(args, policyArgs...)
-			args = append(args, policyArgs...)
+		// policyExpression appears three times in the CTE.
+		for range 3 {
 			args = append(args, policyArgs...)
 		}
 		args = append(args, statusArgs...)
@@ -229,7 +223,7 @@ WITH visible AS (
 			return
 		}
 		dataArgs := append(append([]interface{}{}, args...), limit, offset)
-		rows, err := db.QueryContext(c.Request.Context(), baseQuery+`SELECT image_name, scan_count, tag_count, active_tags, latest_scan_id::text, latest_tag, latest_status, latest_external_status, latest_scan_at, health_scan_id::text, health_tag, health_status, health_external_status, health_critical_count, health_high_count, health_medium_count, health_low_count, health_policy_failed FROM overview WHERE `+where+` ORDER BY `+imageOverviewOrder(c.Query("sort"))+` LIMIT ? OFFSET ?`, dataArgs...)
+		rows, err := db.QueryContext(c.Request.Context(), baseQuery+`SELECT image_name, scan_count, tag_count, active_tags, latest_scan_id::text, latest_tag, latest_status, latest_external_status, latest_scan_at, health_scan_id::text, health_tag, health_status, health_external_status, health_critical_count, health_high_count, health_medium_count, health_low_count, health_unknown_count, health_policy_failed FROM overview WHERE `+where+` ORDER BY `+imageOverviewOrder(c.Query("sort"))+` LIMIT ? OFFSET ?`, dataArgs...)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load scan images"})
 			return
@@ -238,7 +232,7 @@ WITH visible AS (
 		images := make([]ImageOverview, 0)
 		for rows.Next() {
 			var image ImageOverview
-			if err := rows.Scan(&image.ImageName, &image.ScanCount, &image.TagCount, &image.ActiveTags, &image.LatestScanID, &image.LatestTag, &image.LatestStatus, &image.LatestExternalStatus, &image.LatestScanAt, &image.HealthScanID, &image.HealthTag, &image.HealthStatus, &image.HealthExternalStatus, &image.HealthCriticalCount, &image.HealthHighCount, &image.HealthMediumCount, &image.HealthLowCount, &image.HealthPolicyFailed); err != nil {
+			if err := rows.Scan(&image.ImageName, &image.ScanCount, &image.TagCount, &image.ActiveTags, &image.LatestScanID, &image.LatestTag, &image.LatestStatus, &image.LatestExternalStatus, &image.LatestScanAt, &image.HealthScanID, &image.HealthTag, &image.HealthStatus, &image.HealthExternalStatus, &image.HealthCriticalCount, &image.HealthHighCount, &image.HealthMediumCount, &image.HealthLowCount, &image.HealthUnknownCount, &image.HealthPolicyFailed); err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read scan image"})
 				return
 			}

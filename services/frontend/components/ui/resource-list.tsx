@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils';
  * ```
  *
  * Rows stack below `sm`: the meta and actions move under the title instead of
- * squeezing it. Titles and descriptions truncate; pass `title` text as a string
+ * squeezing it. Wider rows wrap the same way when the meta does not fit. Titles and descriptions truncate; pass `title` text as a string
  * (or set `titleTooltip`) so the full value is available on hover.
  */
 function ResourceListRoot({
@@ -36,9 +36,7 @@ function ResourceListRoot({
       data-slot="resource-list"
       className={cn(
         'flex flex-col divide-y divide-border',
-        bordered
-          ? 'overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10'
-          : 'bg-transparent',
+        bordered ? 'overflow-hidden rounded-lg border border-border bg-card' : 'bg-transparent',
         className
       )}
     >
@@ -122,15 +120,17 @@ function ResourceListItem({
       data-slot="resource-list-item"
       data-selected={selected ? '' : undefined}
       className={cn(
-        'relative flex flex-col items-stretch gap-3 px-4 py-3 text-sm sm:flex-row sm:items-center',
+        'relative flex flex-col items-stretch gap-3 px-4 py-3 text-sm sm:flex-row sm:flex-wrap sm:items-center',
         pressable && 'transition-colors hover:bg-muted/50 has-[:focus-visible]:bg-muted/50',
         selected && 'bg-muted/60',
         TONE_EDGE[tone],
         className
       )}
     >
-      <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
-        {media ? <div className="flex shrink-0 items-center pt-0.5 sm:pt-0">{media}</div> : null}
+      <div className="flex min-w-0 flex-1 items-start gap-3 sm:basis-56 sm:items-center">
+        {media ? (
+          <div className="relative z-10 flex shrink-0 items-center pt-0.5 sm:pt-0">{media}</div>
+        ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {heading}
           {description ? (
@@ -141,7 +141,7 @@ function ResourceListItem({
       </div>
       {meta || actions ? (
         // `relative z-10` keeps controls clickable above a row-wide link.
-        <div className="relative z-10 flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+        <div className="relative z-10 flex max-w-full shrink-0 flex-wrap items-center gap-2 sm:justify-end">
           {meta}
           {actions}
         </div>

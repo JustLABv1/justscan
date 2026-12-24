@@ -11,8 +11,7 @@ import { humanize } from '@/lib/labels';
 import { timeAgo } from '@/lib/time';
 import { SeverityBadge } from '@/components/ui/badges';
 import { Button, Card, ListBox, Select, Spinner, Table } from '@/components/ui';
-import { ArrowLeft01Icon } from 'hugeicons-react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 
 const selectTriggerCls = fieldSelectTriggerClassName;
@@ -97,7 +96,7 @@ function ScanSelector({
   scans: Scan[];
 }) {
   return (
-    <div className="space-y-1.5 flex-1">
+    <div className="min-w-0 flex-1 space-y-1.5">
       <label className="text-sm font-medium text-foreground">{label}</label>
       <Select
         value={value || '__none__'}
@@ -128,7 +127,6 @@ function ScanSelector({
 function ComparePageInner() {
   const workScope = useWorkScope();
   const scopeKey = workScope.kind === 'org' ? `org:${workScope.orgId}` : 'personal';
-  const router = useRouter();
   const params = useSearchParams();
   const [scanA, setScanA] = useState(params.get('a') ?? '');
   const [scanB, setScanB] = useState(params.get('b') ?? '');
@@ -218,12 +216,7 @@ function ComparePageInner() {
       <PageHeader
         title="Compare scans"
         description="See which vulnerabilities were added or resolved between two scans."
-        actions={
-          <Button onPress={() => router.push('/scans')} variant="secondary">
-            <ArrowLeft01Icon size={15} />
-            Back to scans
-          </Button>
-        }
+        breadcrumbs={[{ label: 'Scans', href: '/scans' }, { label: 'Compare' }]}
       />
 
       <Card>

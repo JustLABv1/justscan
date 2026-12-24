@@ -639,8 +639,8 @@ export function NotificationManager({
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>
-          <Card.Header className="flex-row flex-wrap items-start justify-between gap-3">
-            <div>
+          <Card.Header className="flex flex-row items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
               <Card.Title>Channels</Card.Title>
               <Card.Description>Where notifications are delivered.</Card.Description>
             </div>
@@ -706,8 +706,8 @@ export function NotificationManager({
         </Card>
 
         <Card>
-          <Card.Header className="flex-row flex-wrap items-start justify-between gap-3">
-            <div>
+          <Card.Header className="flex flex-row items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
               <Card.Title>Rules</Card.Title>
               <Card.Description>
                 Match scan events and route them through selected channels.
@@ -959,7 +959,7 @@ export function NotificationManager({
                     onChange={(event) =>
                       setChannelForm((current) => ({ ...current, name: event.target.value }))
                     }
-                    placeholder="Production Slack Alerts"
+                    placeholder="Production Slack alerts"
                     required
                   />
                   <div className="grid gap-4 md:grid-cols-2">
@@ -1171,7 +1171,7 @@ export function NotificationManager({
                   Cancel
                 </Button>
                 <Button type="submit" form="notification-channel-form">
-                  Save Channel
+                  Save channel
                 </Button>
               </DetailSheet.Footer>
             </DetailSheet.Dialog>
@@ -1198,7 +1198,7 @@ export function NotificationManager({
                       onChange={(event) =>
                         setRuleForm((current) => ({ ...current, name: event.target.value }))
                       }
-                      placeholder="Critical Production Findings"
+                      placeholder="Critical production findings"
                       required
                     />
                     <div className="flex h-full items-start pt-7">
@@ -1542,7 +1542,7 @@ export function NotificationManager({
                   Cancel
                 </Button>
                 <Button type="submit" form="notification-rule-form">
-                  Save Rule
+                  Save rule
                 </Button>
               </DetailSheet.Footer>
             </DetailSheet.Dialog>

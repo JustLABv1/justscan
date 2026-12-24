@@ -6,7 +6,8 @@ import { FormField } from '@/components/ui/form-field';
 import { EmptyState } from '@/components/ui/empty-state';
 import { LoadableCollectionState } from '@/components/ui/loadable-collection-state';
 import { FilterChips } from '@/components/ui/filter-chips';
-import { StatusDot, StatusLabel } from '@/components/ui/status-dot';
+import { StatusDot, StatusLabel, StatusTag } from '@/components/ui/status-dot';
+import { ListPanel, ListToolbar } from '@/components/ui/list-panel';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
 import { useOrgDirectory } from '@/hooks/use-org-name-map';
@@ -42,7 +43,7 @@ import {
   Modal,
   SearchField,
   Select,
-  ResourceList,
+  ResourceGrid,
   useOverlayState,
 } from '@/components/ui';
 import {
@@ -286,8 +287,8 @@ export default function HelmRegistryCredentialsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Helm registry credentials"
-        description="Private Helm dependency credentials. They are separate from image registries and never appear when creating scans."
+        title="Helm credentials"
+        description="Sign-ins for private chart dependencies. Image registries are managed separately."
         actions={
           <Button variant="primary" onPress={() => open()}>
             <PlusSignIcon size={16} /> Add credential
@@ -298,7 +299,7 @@ export default function HelmRegistryCredentialsPage() {
         emptyState={
           <EmptyState
             icon={<Key01Icon size={28} />}
-            eyebrow="Helm dependencies"
+            framed
             title="No Helm credentials yet"
             steps={[
               'Add the chart registry URL',
@@ -325,73 +326,68 @@ export default function HelmRegistryCredentialsPage() {
           </Card>
         }
       >
-        <Card className="gap-0 overflow-hidden py-0">
-          <Card.Header className="space-y-3 border-b p-4">
-            <FilterChips
-              label="Helm credential protocol"
-              items={protocolSegments.map((segment) => ({
-                id: segment.id,
-                label: segment.label,
-                count: segment.count,
-                active: protocolFilter === segment.id,
-                onPress: () => setProtocolFilter(segment.id),
-              }))}
-            >
-              {unhealthyCount > 0 ? (
-                <span className="mr-3 inline-flex items-center gap-1.5">
-                  <StatusDot tone="danger" />
-                  {unhealthyCount} unhealthy
-                </span>
-              ) : null}
-              {filteredItems.length} of {items.length}
-            </FilterChips>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <ListPanel>
+          <ListToolbar
+            search={
               <SearchField
+                value={searchQuery}
+                onChange={(value) => setSearchQuery(value)}
                 name="helm-credentials-search"
                 variant="secondary"
-                className="min-w-0 flex-1"
               >
                 <SearchField.Group>
                   <SearchField.SearchIcon />
                   <SearchField.Input
                     aria-label="Search Helm credentials"
-                    value={searchQuery}
-                    onChange={(event) => setSearchQuery(event.target.value)}
                     placeholder="Search name, URL, username, or authentication..."
                   />
                   <SearchField.ClearButton />
                 </SearchField.Group>
               </SearchField>
-              <div className="flex w-full gap-2 sm:w-auto">
-                <Select
-                  aria-label="Filter Helm credentials by health"
-                  value={healthFilter}
-                  onChange={(value) =>
-                    setHealthFilter(
-                      value === 'healthy' || value === 'unhealthy' || value === 'unknown'
-                        ? value
-                        : 'all'
-                    )
-                  }
-                  className="flex-1 sm:w-40"
-                  variant="secondary"
-                >
-                  <Select.Trigger>
-                    <Select.Value />
-                    <Select.Indicator />
-                  </Select.Trigger>
-                  <Select.Popover>
-                    <ListBox>
-                      <ListBox.Item id="all">All health</ListBox.Item>
-                      <ListBox.Item id="healthy">Healthy</ListBox.Item>
-                      <ListBox.Item id="unhealthy">Unhealthy</ListBox.Item>
-                      <ListBox.Item id="unknown">Unknown</ListBox.Item>
-                    </ListBox>
-                  </Select.Popover>
-                </Select>
-              </div>
-            </div>
-          </Card.Header>
+            }
+            filters={
+              <FilterChips
+                label="Helm credential protocol"
+                items={protocolSegments.map((segment) => ({
+                  id: segment.id,
+                  label: segment.label,
+                  count: segment.count,
+                  active: protocolFilter === segment.id,
+                  onPress: () => setProtocolFilter(segment.id),
+                }))}
+              />
+            }
+          >
+            {unhealthyCount > 0 ? (
+              <StatusTag tone="danger">{unhealthyCount} unhealthy</StatusTag>
+            ) : null}
+            <Select
+              aria-label="Filter Helm credentials by health"
+              value={healthFilter}
+              onChange={(value) =>
+                setHealthFilter(
+                  value === 'healthy' || value === 'unhealthy' || value === 'unknown'
+                    ? value
+                    : 'all'
+                )
+              }
+              className="flex-1 sm:w-40"
+              variant="secondary"
+            >
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox>
+                  <ListBox.Item id="all">All health</ListBox.Item>
+                  <ListBox.Item id="healthy">Healthy</ListBox.Item>
+                  <ListBox.Item id="unhealthy">Unhealthy</ListBox.Item>
+                  <ListBox.Item id="unknown">Unknown</ListBox.Item>
+                </ListBox>
+              </Select.Popover>
+            </Select>
+          </ListToolbar>
           {filteredItems.length === 0 ? (
             <EmptyState
               icon={<Key01Icon size={28} />}
@@ -407,7 +403,7 @@ export default function HelmRegistryCredentialsPage() {
               }}
             />
           ) : (
-            <ResourceList bordered={false} aria-label="Helm registry credentials">
+            <ResourceGrid aria-label="Helm registry credentials">
               {filteredItems.map((item) => {
                 const tone =
                   item.health_status === 'healthy'
@@ -416,36 +412,22 @@ export default function HelmRegistryCredentialsPage() {
                       ? 'danger'
                       : 'muted';
                 return (
-                  <ResourceList.Item
+                  <ResourceGrid.Card
                     key={item.id}
-                    tone={item.health_status === 'unhealthy' ? 'danger' : 'default'}
-                    media={<Key01Icon size={18} className="text-muted-foreground" />}
+                    media={<StatusDot tone={tone} />}
                     title={item.name}
                     description={<span title={item.url}>{item.url}</span>}
-                    meta={
-                      <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-start sm:gap-4">
-                        <div className="min-w-0 space-y-0.5 text-sm lg:w-52">
-                          <p className="truncate text-foreground">
-                            {labelFor(AUTH_TYPE_LABELS, item.auth_type)}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {[PROTOCOL_LABELS[item.protocol] ?? item.protocol, item.username]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
-                        </div>
-                        <StatusLabel
-                          className="min-w-0 lg:w-40"
-                          tone={tone}
-                          label={labelFor(HEALTH_LABELS, item.health_status)}
-                          title={item.health_message || undefined}
-                          detail={
-                            item.last_health_check_at
-                              ? `Checked ${timeAgo(item.last_health_check_at)}`
-                              : undefined
-                          }
-                        />
-                      </div>
+                    footer={
+                      <StatusLabel
+                        tone={tone}
+                        label={labelFor(HEALTH_LABELS, item.health_status)}
+                        title={item.health_message || undefined}
+                        detail={
+                          item.last_health_check_at
+                            ? `Checked ${timeAgo(item.last_health_check_at)}`
+                            : undefined
+                        }
+                      />
                     }
                     actions={
                       <RowActionsMenu
@@ -484,12 +466,20 @@ export default function HelmRegistryCredentialsPage() {
                         ]}
                       />
                     }
-                  />
+                  >
+                    {[
+                      labelFor(AUTH_TYPE_LABELS, item.auth_type),
+                      PROTOCOL_LABELS[item.protocol] ?? item.protocol,
+                      item.username,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </ResourceGrid.Card>
                 );
               })}
-            </ResourceList>
+            </ResourceGrid>
           )}
-        </Card>
+        </ListPanel>
       </LoadableCollectionState>
       <Modal isOpen={modal.isOpen} onOpenChange={modal.setOpen}>
         <Modal.Backdrop isDismissable={false}>

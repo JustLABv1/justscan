@@ -13,7 +13,7 @@ import { useTheme } from 'next-themes';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 
-type Placement = 'right bottom' | 'bottom end';
+type Placement = 'bottom end';
 
 export type UserMenuProps = {
   /** The visible trigger content (avatar, name, chevron). */
@@ -23,11 +23,9 @@ export type UserMenuProps = {
   placement: Placement;
   onLogout: () => void;
   onRetakeTour: () => void;
-  /** Runs before any action that navigates away, e.g. to close the mobile drawer. */
-  onNavigate?: () => void;
 };
 
-/** The account menu, shared by the rail footer and the mobile top bar. */
+/** The account menu in the header. */
 export function UserMenu({
   children,
   triggerClassName,
@@ -35,7 +33,6 @@ export function UserMenu({
   placement,
   onLogout,
   onRetakeTour,
-  onNavigate,
 }: UserMenuProps) {
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
@@ -60,7 +57,6 @@ export function UserMenu({
       <Dropdown.Popover className="min-w-[220px]" placement={placement}>
         <Dropdown.Menu
           onAction={(key) => {
-            if (key !== 'theme') onNavigate?.();
             if (key === 'profile') router.push('/profile');
             if (key === 'documentation') window.open('/docs', '_blank', 'noopener,noreferrer');
             if (key === 'theme') setTheme(isDark ? 'light' : 'dark');

@@ -54,9 +54,9 @@ func ListScans(db *bun.DB) gin.HandlerFunc {
 			q = q.Where("critical_count = 0")
 		}
 		if strings.TrimSpace(c.Query("policy")) == "fail" {
-			if scopedOrgID, orgScoped := scopedOrgIDFromRequest(c); orgScoped {
-				q = q.Where("EXISTS (SELECT 1 FROM compliance_results cr WHERE cr.scan_id = scan.id AND cr.org_id = ? AND cr.status = 'fail')", scopedOrgID)
-			}
+			scopedOrgID, orgScoped := scopedOrgIDFromRequest(c)
+			policyWhere, policyArgs := policyFailureCondition("scan.id", "scan.external_status", scopedOrgID, orgScoped, isAdmin, accessibleOrgIDs)
+			q = q.Where(policyWhere, policyArgs...)
 		}
 		if image := c.Query("image"); image != "" {
 			if c.Query("exact") == "true" {

@@ -80,9 +80,11 @@ export const listScanArtifacts = (
   from?: string,
   to?: string,
   intelligence?: 'changed' | 'confirmation_pending',
-  options?: ApiRequestOptions
+  options?: ApiRequestOptions,
+  sort?: string
 ) => {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (sort) params.set('sort', sort);
   if (query) params.set('q', query);
   if (status) params.set('status', status);
   if (critical) params.set('critical', critical);
@@ -237,11 +239,12 @@ export const listVulnerabilities = (
   sortBy?: string,
   sortDir?: 'asc' | 'desc',
   intelligence?: string,
-  options?: ApiRequestOptions
+  options?: ApiRequestOptions & { search?: string }
 ) => {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
   if (severity) params.set('severity', severity);
   if (pkg) params.set('pkg', pkg);
+  if (options?.search) params.set('q', options.search);
   if (hasFix) params.set('has_fix', 'true');
   if (minCvss) params.set('min_cvss', String(minCvss));
   if (sortBy) params.set('sort_by', sortBy);
@@ -262,14 +265,16 @@ export const getVulnerabilitySummary = (
   hasFix?: boolean,
   minCvss?: number,
   intelligence?: string,
-  options?: ApiRequestOptions
+  options?: ApiRequestOptions & { search?: string; includePackages?: boolean }
 ) => {
   const params = new URLSearchParams();
   if (severity) params.set('severity', severity);
   if (pkg) params.set('pkg', pkg);
+  if (options?.search) params.set('q', options.search);
   if (hasFix) params.set('has_fix', 'true');
   if (minCvss) params.set('min_cvss', String(minCvss));
   if (intelligence && intelligence !== 'all') params.set('intelligence', intelligence);
+  if (options?.includePackages) params.set('include_packages', 'true');
   const query = params.toString();
   return req<VulnerabilitySummary>(
     'GET',

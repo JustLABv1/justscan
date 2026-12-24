@@ -36,7 +36,6 @@ import {
   revokeOrgInvite,
   transferOrgOwnership,
   TrendPoint,
-  updateOrg,
   updateOrgMemberRole,
   updateOrgVulnerabilityViewSettings,
   updatePolicy,
@@ -58,7 +57,7 @@ import {
   Tabs,
   useOverlayState,
 } from '@/components/ui';
-import { ArrowLeft01Icon, Delete01Icon, PlusSignIcon } from 'hugeicons-react';
+import { Delete01Icon, PlusSignIcon } from 'hugeicons-react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 
@@ -525,26 +524,18 @@ function OrgDetailContent() {
         description={
           org.description || 'Manage organization risk, policies, members, and assigned assets.'
         }
-        actions={
-          <Button onPress={() => router.back()} variant="secondary">
-            <ArrowLeft01Icon size={15} />
-            Back to organizations
-          </Button>
-        }
+        breadcrumbs={[{ label: 'Organizations', href: '/orgs' }, { label: org.name }]}
       />
 
       <div className="space-y-3">
         <Tabs
-          variant="primary"
+          variant="underline"
           className="w-full"
           selectedKey={activeTab}
           onSelectionChange={(key) => handleTabChange(String(key) as OrgTabId)}
         >
           <Tabs.ListContainer className="overflow-x-auto">
-            <Tabs.List
-              aria-label="Organization sections"
-              className="w-full min-w-max *:px-4 *:py-2.5 *:text-sm *:font-medium"
-            >
+            <Tabs.List aria-label="Organization sections" className="w-full min-w-max">
               {ORG_TABS.map((tab) => (
                 <Tabs.Tab key={tab.id} id={tab.id}>
                   {tab.label}
@@ -631,7 +622,7 @@ function OrgDetailContent() {
         {activeTab === 'notifications' && (
           <NotificationManager
             basePath={`/api/v1/orgs/${id}/notifications`}
-            heading="Organization Notifications"
+            heading="Organization notifications"
             description="Send the security events that matter to this organization, then review their delivery status."
             canManage={canManageOrgSettings}
           />
@@ -914,7 +905,7 @@ function OrgDetailContent() {
           <Modal.Container size="md" placement="center">
             <Modal.Dialog className="overflow-hidden">
               <Modal.Header>
-                <Modal.Heading>Invite Member</Modal.Heading>
+                <Modal.Heading>Invite member</Modal.Heading>
                 <Modal.CloseTrigger />
               </Modal.Header>
               <Modal.Body className="py-5">
@@ -960,7 +951,7 @@ function OrgDetailContent() {
                   Cancel
                 </Button>
                 <Button type="submit" form="invite-member-form" isPending={inviteSaving}>
-                  Create Invite
+                  Create invite
                 </Button>
               </Modal.Footer>
             </Modal.Dialog>

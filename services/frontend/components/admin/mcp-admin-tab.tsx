@@ -3,6 +3,7 @@
 import { FilterDisclosureTrigger } from '@/components/ui/filter-toolbar';
 import { StatusAlert } from '@/components/ui/form-alert';
 import { StatStrip, StatStripItem } from '@/components/ui/stat-strip';
+import { RankedBars } from '@/components/ui/share-bars';
 import { StatusTag, type StatusDotTone } from '@/components/ui/status-dot';
 import { displayUser, humanize, labelFor, pluralize } from '@/lib/labels';
 import { getAdminMCPOverview, listAdminMCPActivity, updateAdminMCPSettings } from '@/lib/api/admin';
@@ -60,6 +61,11 @@ function modeDescription(mode: MCPRuntimeMode) {
   if (mode === 'disabled') return 'All MCP requests are rejected, including active stdio sessions.';
   return 'Read tools and confirmation-gated scan actions are available.';
 }
+
+const TOOL_SERIES = [
+  { key: 'ok', label: 'Successful', color: 'var(--chart-1)' },
+  { key: 'errors', label: 'Errors', color: 'var(--severity-critical)' },
+];
 
 export function MCPAdminTab() {
   const toast = useToast();
@@ -143,7 +149,6 @@ export function MCPAdminTab() {
   const metrics = overview?.metrics;
   const toolMetrics = overview?.by_tool ?? [];
   const transportMetrics = overview?.by_transport ?? [];
-  const maxToolCalls = Math.max(1, ...toolMetrics.map((tool) => tool.calls));
   const modeDirty = Boolean(overview && draftMode !== overview.settings.mode);
 
   return (
@@ -278,40 +283,30 @@ export function MCPAdminTab() {
           <h3 id="mcp-tools-heading" className="text-sm font-medium">
             Most used tools
           </h3>
-          <ResourceList aria-label="Most used MCP tools">
+          <Card className="p-4">
             {toolMetrics.length === 0 ? (
-              <ResourceList.Item
-                title={overviewLoading ? 'Loading tool usage...' : 'No MCP calls in this window'}
-              />
+              <p className="text-sm text-muted-foreground">
+                {overviewLoading ? 'Loading tool usage...' : 'No MCP calls in this window'}
+              </p>
             ) : (
-              toolMetrics.map((tool) => (
-                <ResourceList.Item
-                  key={tool.tool_name}
-                  title={toolLabel(tool.tool_name)}
-                  titleTooltip={tool.tool_name}
-                  description={[
+              <RankedBars
+                label="Most used MCP tools"
+                series={TOOL_SERIES}
+                rows={toolMetrics.map((tool) => ({
+                  key: tool.tool_name,
+                  label: toolLabel(tool.tool_name),
+                  detail: [
                     pluralize(tool.calls, 'call'),
                     tool.errors > 0 ? pluralize(tool.errors, 'error') : null,
-                    tool.actions > 0 ? pluralize(tool.actions, 'action') : null,
-                    `${tool.avg_duration_ms.toFixed(0)} ms average`,
+                    `${tool.avg_duration_ms.toFixed(0)} ms`,
                   ]
                     .filter(Boolean)
-                    .join(' · ')}
-                  tone={tool.errors > 0 ? 'warning' : 'default'}
-                >
-                  <div
-                    className="h-1.5 w-full max-w-md overflow-hidden rounded-full bg-muted"
-                    aria-hidden
-                  >
-                    <div
-                      className="h-full rounded-full bg-primary/70"
-                      style={{ width: `${Math.max(2, (tool.calls / maxToolCalls) * 100)}%` }}
-                    />
-                  </div>
-                </ResourceList.Item>
-              ))
+                    .join(' · '),
+                  values: [Math.max(0, tool.calls - tool.errors), tool.errors],
+                }))}
+              />
             )}
-          </ResourceList>
+          </Card>
           {transportMetrics.length > 0 ? (
             <p className="text-xs text-muted-foreground">
               By transport:{' '}

@@ -18,6 +18,8 @@ export function humanize(value: string | null | undefined): string {
     .filter(Boolean)
     .map((word) => KNOWN_WORDS[word] ?? word);
   const sentence = words.join(' ');
+  // Names such as vLLM keep their own first letter.
+  if (Object.values(KNOWN_WORDS).includes(words[0])) return sentence;
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
 
@@ -46,6 +48,14 @@ const KNOWN_WORDS: Record<string, string> = {
   grype: 'Grype',
   artifactory: 'Artifactory',
   git: 'Git',
+  nvd: 'NVD',
+  cpe: 'CPE',
+  cwe: 'CWE',
+  cvss: 'CVSS',
+  kev: 'KEV',
+  openai: 'OpenAI',
+  openrouter: 'OpenRouter',
+  vllm: 'vLLM',
 };
 
 /** Looks a value up in a label map, falling back to `humanize`. */
@@ -220,6 +230,15 @@ export function shortDigest(digest: string | null | undefined, length = 12): str
   return algorithm ? `${algorithm}:${short}` : short;
 }
 
+/** Drops terminal colours and puts each log record and nested error on its own line. */
+export function formatScannerLog(message: string | null | undefined): string {
+  return String(message ?? '')
+    .replace(/\u001b\[[0-9;]*m/g, '')
+    .replace(/[ \t]+(?=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)/g, '\n')
+    .replace(/[ \t]+(?=\* \S+ error:)/g, '\n  ')
+    .trim();
+}
+
 /**
  * Turns scanner output (stderr, ANSI codes, stack traces) into one readable
  * sentence for list cells. Keep the raw text for a details view.
@@ -232,11 +251,12 @@ export function summarizeError(message: string | null | undefined, maxLength = 1
   if (!cleaned) return '';
 
   const lower = cleaned.toLowerCase();
+  // Registries answer "unauthorized" for missing and for private images alike.
+  if (lower.includes('unauthorized') || lower.includes('authentication required')) {
+    return 'Image not found, or the registry denied access to it.';
+  }
   if (lower.includes('unable to find the specified image') || lower.includes('manifest unknown')) {
     return 'Image not found in any configured registry or local runtime.';
-  }
-  if (lower.includes('unauthorized') || lower.includes('authentication required')) {
-    return 'The registry rejected the credentials.';
   }
   if (lower.includes('did not expose an artifact status')) {
     return 'Xray did not index the image in time.';

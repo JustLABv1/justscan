@@ -175,7 +175,7 @@ export default function ProfilePage() {
       <Card>
         <Card.Content className="space-y-4 p-4 sm:p-5">
           <SectionHeader
-            title="Personal Information"
+            title="Personal information"
             editing={profileEditing}
             onEdit={() => setProfileEditing(true)}
             onCancel={() => {
@@ -206,7 +206,7 @@ export default function ProfilePage() {
               </div>
               <div className="flex justify-end">
                 <Button type="submit" variant="primary" isDisabled={profileSaving}>
-                  Save Changes
+                  Save changes
                 </Button>
               </div>
             </form>
@@ -246,7 +246,7 @@ export default function ProfilePage() {
           ) : securityEditing ? (
             <form className="space-y-4" onSubmit={handleChangePassword}>
               <FormField
-                label="Current Password"
+                label="Current password"
                 type="password"
                 autoComplete="current-password"
                 value={currentPw}
@@ -255,7 +255,7 @@ export default function ProfilePage() {
               />
               <div className="grid gap-3 md:grid-cols-2">
                 <FormField
-                  label="New Password"
+                  label="New password"
                   type="password"
                   autoComplete="new-password"
                   minLength={8}
@@ -264,7 +264,7 @@ export default function ProfilePage() {
                   required
                 />
                 <FormField
-                  label="Confirm New Password"
+                  label="Confirm New password"
                   type="password"
                   autoComplete="new-password"
                   minLength={8}
@@ -275,7 +275,7 @@ export default function ProfilePage() {
               </div>
               <div className="flex justify-end">
                 <Button type="submit" variant="primary" isDisabled={pwSaving}>
-                  Change Password
+                  Change password
                 </Button>
               </div>
             </form>

@@ -281,6 +281,14 @@ export interface VulnerabilityContextAnalysis {
 }
 
 export interface VulnerabilitySummary {
+  top_packages?: {
+    name: string;
+    critical: number;
+    high: number;
+    total: number;
+    /** Findings with a published fix. Missing on servers from before this field. */
+    with_fix?: number;
+  }[];
   critical: number;
   high: number;
   medium: number;
@@ -341,6 +349,8 @@ export interface ImageOverview {
   health_high_count: number;
   health_medium_count: number;
   health_low_count: number;
+  /** Missing on servers from before this field. */
+  health_unknown_count?: number;
   health_policy_failed: boolean;
   intelligence_summary?: IntelligenceSummary | null;
 }
@@ -373,7 +383,10 @@ export interface ArtifactSummary {
   high_count: number;
   medium_count: number;
   low_count: number;
+  /** Missing on servers from before this field. */
+  unknown_count?: number;
   compliance_summary?: ScanComplianceSummary | null;
+  policy_failed?: boolean;
   intelligence_summary?: IntelligenceSummary | null;
   tags?: Tag[];
 }

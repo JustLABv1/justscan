@@ -1,3 +1,4 @@
+import { formatScannerLog } from '@/lib/labels';
 import { getScanFailurePresentation } from '@/lib/scan-failure';
 import {
   Alert,
@@ -26,7 +27,7 @@ export function ScanFailureAlert({ errorMessage, imageReference }: ScanFailureAl
         <AlertDetails label="Technical details" className="min-w-0">
           <li className="list-none">
             <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs leading-relaxed text-muted-foreground">
-              {errorMessage}
+              {formatScannerLog(errorMessage)}
             </pre>
           </li>
         </AlertDetails>

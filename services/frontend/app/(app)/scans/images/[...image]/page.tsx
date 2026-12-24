@@ -3,8 +3,7 @@
 import { StatusAlert } from '@/components/ui/form-alert';
 import { AlertDialog } from '@/components/ui/alert-dialog';
 
-import { StatStrip, StatStripItem } from '@/components/ui/stat-strip';
-import { ArtifactScansTable } from '@/components/scans/artifact-scans-table';
+import { artifactKey, ScanResultsTable } from '@/components/scans/scan-results-table';
 import {
   getRecentActivityBounds,
   RECENT_ACTIVITY_RANGE_OPTIONS,
@@ -45,12 +44,11 @@ import {
   Pagination,
   SearchField,
   Select,
-  Skeleton,
   Spinner,
 } from '@/components/ui';
-import { Delete01Icon, ArrowLeft01Icon } from 'hugeicons-react';
+import { Delete01Icon } from 'hugeicons-react';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
-import { splitImageRef } from '@/lib/labels';
+import { pluralize, splitImageRef } from '@/lib/labels';
 import { useParams, useRouter } from 'next/navigation';
 import { useConditionalInterval } from '@/hooks/use-conditional-interval';
 import { useEffect, useMemo, useState } from 'react';
@@ -110,10 +108,6 @@ function pendingDeleteScanCount(
   if (pendingDelete.kind === 'scan') return 1;
   if (pendingDelete.kind === 'tag') return pendingDelete.artifact.scan_count;
   return imageScanCount ?? 0;
-}
-
-function artifactKey(imageName: string, imageTag: string) {
-  return JSON.stringify([imageName, imageTag]);
 }
 
 export default function ImageScansPage() {
@@ -379,19 +373,25 @@ export default function ImageScansPage() {
     );
 
   const { name, host } = splitImageRef(imageName);
-  const showPolicy = stats?.policy_available && stats.policy_evaluated_scans > 0;
+  const summary = stats
+    ? [
+        pluralize(stats.total_scans, 'scan'),
+        stats.failed_scans ? `${stats.failed_scans.toLocaleString()} failed` : '',
+        stats.policy_failed_scans
+          ? `${pluralize(stats.policy_failed_scans, 'scan')} failed a policy`
+          : '',
+        stats.completed_scans ? `${formatDuration(stats.average_duration_ms)} average` : '',
+      ]
+    : [];
   return (
     <PageContainer>
       <PageTitle
-        title={imageName}
+        title={name}
+        description={statsLoading ? 'Loading…' : [host, ...summary].filter(Boolean).join(' · ')}
 
         breadcrumbs={[{ label: 'Scans', href: '/scans' }, { label: imageName }]}
         actions={
           <>
-            <Button onPress={() => router.push('/scans')} variant="secondary">
-              <ArrowLeft01Icon size={16} />
-              All images
-            </Button>
             <RowActionsMenu
               label="Image actions"
               items={[
@@ -511,40 +511,6 @@ export default function ImageScansPage() {
             </div>
           </Alert.Content>
         </Alert>
-      ) : null}
-      <header className="min-w-0">
-        <h2 className="break-all text-xl font-semibold tracking-tight">{name}</h2>
-        {host && <p className="break-all text-sm text-muted-foreground">{host}</p>}
-      </header>
-      {statsLoading ? (
-        <Skeleton className="h-20 rounded-xl" />
-      ) : stats ? (
-        <StatStrip
-          className={showPolicy ? 'md:grid-cols-3 lg:grid-cols-6' : 'md:grid-cols-4 lg:grid-cols-4'}
-        >
-          <StatStripItem label="Total scans" value={stats.total_scans} />
-          <StatStripItem label="Completed" value={stats.completed_scans} tone="success" />
-          <StatStripItem
-            label="Failed"
-            value={stats.failed_scans}
-            tone={stats.failed_scans ? 'danger' : 'neutral'}
-          />
-          <StatStripItem label="Avg. duration" value={formatDuration(stats.average_duration_ms)} />
-          {showPolicy && (
-            <>
-              <StatStripItem
-                label="Policy passed"
-                value={stats.policy_passed_scans}
-                tone="success"
-              />
-              <StatStripItem
-                label="Policy failed"
-                value={stats.policy_failed_scans}
-                tone={stats.policy_failed_scans ? 'danger' : 'neutral'}
-              />
-            </>
-          )}
-        </StatStrip>
       ) : null}
       {error ? <StatusAlert status="danger" description={error} /> : null}
       <Card className="gap-0 overflow-hidden py-0">
@@ -677,7 +643,9 @@ export default function ImageScansPage() {
             </Disclosure.Content>
           </Disclosure>
         </div>
-        <ArtifactScansTable
+        <ScanResultsTable
+          subject="tag"
+          comparable
           key={JSON.stringify([scopeKey, imageName, refreshKey])}
           artifacts={artifacts}
           revision={pollTick}

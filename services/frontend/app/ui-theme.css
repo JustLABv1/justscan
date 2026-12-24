@@ -1,39 +1,45 @@
-@custom-variant dark (&:is(.dark *));
+/* A `.light` wrapper keeps paper-like areas, such as reports, light in dark mode. */
+@custom-variant dark (&:is(.dark *):not(.light *));
 
-/* ReUI Nova preview baseline: Inter + neutral, from https://reui.io/docs/styling. */
-:root {
+/* ReUI Nova baseline: Inter + neutral, from https://reui.io/docs/styling. */
+:root,
+.light {
   --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-sans);
   --font-mono:
     ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono',
     'Courier New', monospace;
-  --radius: 0.625rem;
-  --background: #fff;
-  --foreground: #0a0a0a;
+  --radius: 0.5rem;
+  --background: #fafafa;
+  --foreground: #18181b;
   --card: #fff;
-  --card-foreground: #0a0a0a;
+  --card-foreground: #18181b;
   --popover: #fff;
-  --popover-foreground: #0a0a0a;
-  /* Brand accent: one token drives primary actions, focus, and the active rail item. */
+  --popover-foreground: #18181b;
+  /*
+   * Actions are neutral; the brand marks where you are (active page, focus).
+   * That leaves strong colour to severity and state.
+   */
   --brand: #0f766e;
   --brand-foreground: #ffffff;
-  --primary: var(--brand);
-  --primary-foreground: var(--brand-foreground);
-  --secondary: #f5f5f5;
-  --secondary-foreground: #171717;
-  --muted: #f5f5f5;
-  --muted-foreground: #737373;
-  --accent: #f5f5f5;
-  --accent-foreground: #171717;
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --muted: #f4f4f5;
+  --muted-foreground: #66666e;
+  --accent: #ececee;
+  --accent-foreground: #18181b;
   --destructive: #e40014;
-  --border: #e5e5e5;
-  --input: #e5e5e5;
+  --border: #e4e4e7;
+  --input: #d9d9de;
   --ring: color-mix(in oklab, var(--brand) 55%, transparent);
-  --chart-1: #f05100;
-  --chart-2: #009588;
-  --chart-3: #104e64;
-  --chart-4: #fcbb00;
-  --chart-5: #f99c00;
+  /* Bklit charts (components/charts): series 1 is the brand. */
+  --chart-1: var(--brand);
+  --chart-2: #2563eb;
+  --chart-3: #7c3aed;
+  --chart-4: #b45309;
+  --chart-5: #be185d;
   --sidebar: #fafafa;
   --sidebar-foreground: #0a0a0a;
   --sidebar-primary: var(--brand);
@@ -55,34 +61,36 @@
   --severity-high: #ea580c;
   --severity-medium: #ca8a04;
   --severity-low: #64748b;
+  --severity-high-text: #c2410c;
+  --severity-medium-text: #a16207;
 }
 
 .dark {
-  --background: #0a0a0a;
-  --foreground: #fafafa;
-  --card: #171717;
-  --card-foreground: #fafafa;
-  --popover: #262626;
-  --popover-foreground: #fafafa;
-  --brand: #2dd4bf;
-  --brand-foreground: #042f2e;
-  --primary: var(--brand);
-  --primary-foreground: var(--brand-foreground);
-  --secondary: #262626;
-  --secondary-foreground: #fafafa;
-  --muted: #262626;
-  --muted-foreground: #a1a1a1;
-  --accent: #404040;
-  --accent-foreground: #fafafa;
+  --background: #0e0f11;
+  --foreground: #ededef;
+  --card: #141518;
+  --card-foreground: #ededef;
+  --popover: #1c1d21;
+  --popover-foreground: #ededef;
+  --brand: #4db6a8;
+  --brand-foreground: #06201d;
+  --primary: #ededef;
+  --primary-foreground: #141518;
+  --secondary: #212328;
+  --secondary-foreground: #ededef;
+  --muted: #1e2024;
+  --muted-foreground: #9b9da5;
+  --accent: #2a2c32;
+  --accent-foreground: #ededef;
   --destructive: #ff6568;
-  --border: #ffffff1a;
-  --input: #ffffff26;
+  --border: #26282d;
+  --input: #34363d;
   --ring: color-mix(in oklab, var(--brand) 55%, transparent);
-  --chart-1: #1447e6;
-  --chart-2: #00bb7f;
-  --chart-3: #f99c00;
-  --chart-4: #ac4bff;
-  --chart-5: #ff2357;
+  --chart-1: var(--brand);
+  --chart-2: #60a5fa;
+  --chart-3: #a78bfa;
+  --chart-4: #fbbf24;
+  --chart-5: #f472b6;
   --sidebar: #171717;
   --sidebar-foreground: #fafafa;
   --sidebar-primary: var(--brand);
@@ -104,17 +112,21 @@
   --severity-high: #fb923c;
   --severity-medium: #facc15;
   --severity-low: #94a3b8;
+  --severity-high-text: #fb923c;
+  --severity-medium-text: #facc15;
 }
 
 :root,
+.light,
 .dark {
   --focus: var(--ring);
   --focus-foreground: var(--foreground);
-  --surface-shadow: 0 1px 3px rgb(0 0 0 / 0.04);
+  --surface-shadow: none;
 }
 
 /* App semantic aliases keep charts and domain-specific surfaces consistent. */
 :root,
+.light,
 .dark {
   --surface: var(--card);
   --surface-secondary: var(--secondary);
@@ -149,9 +161,43 @@
   --color-danger-soft-hover: color-mix(in oklab, var(--destructive) 15%, transparent);
   --color-warning-soft-foreground: var(--warning-foreground);
   --color-warning-soft-hover: color-mix(in oklab, var(--warning) 15%, transparent);
+  --chart-background: var(--card);
+  --chart-foreground: var(--foreground);
+  --chart-foreground-muted: var(--muted-foreground);
+  --chart-label: var(--muted-foreground);
+  --chart-grid: var(--border);
+  --chart-crosshair: var(--muted-foreground);
+  --chart-line-primary: var(--chart-1);
+  --chart-line-secondary: var(--chart-2);
+  --chart-positive: var(--success);
+  --chart-negative: var(--destructive);
+  --chart-brush-border: var(--border);
+  --chart-tooltip-background: var(--popover);
+  --chart-tooltip-foreground: var(--popover-foreground);
+  --chart-tooltip-muted: var(--muted-foreground);
+  --chart-indicator-color: var(--foreground);
+  --chart-indicator-secondary-color: var(--background);
+  --chart-marker-background: var(--secondary);
+  --chart-marker-border: var(--border);
+  --chart-marker-foreground: var(--foreground);
+  --chart-marker-badge-background: var(--foreground);
+  --chart-marker-badge-foreground: var(--background);
+  --chart-segment-background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  --chart-segment-line: color-mix(in oklab, var(--foreground) 25%, transparent);
+}
+
+/* The active stage of a running scan: a light that runs along its track. */
+@keyframes stage-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
 }
 
 @theme inline {
+  --animate-stage-sweep: stage-sweep 2.4s linear infinite;
   --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-sans);
   --color-background: var(--background);
@@ -168,6 +214,9 @@
   --color-severity-high: var(--severity-high);
   --color-severity-medium: var(--severity-medium);
   --color-severity-low: var(--severity-low);
+  /* Text needs more contrast than fills on the light card. */
+  --text-color-severity-high: var(--severity-high-text);
+  --text-color-severity-medium: var(--severity-medium-text);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -215,6 +264,10 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-chart-label: var(--chart-label);
+  --color-chart-tooltip-background: var(--chart-tooltip-background);
+  --color-chart-tooltip-foreground: var(--chart-tooltip-foreground);
+  --color-chart-tooltip-muted: var(--chart-tooltip-muted);
   --color-surface: var(--surface);
   --color-surface-secondary: var(--surface-secondary);
   --color-surface-tertiary: var(--surface-tertiary);
@@ -257,15 +310,10 @@
   }
   .segmented-control-root {
     display: inline-flex;
-    gap: 0.25rem;
-    padding: 0.25rem;
+    gap: 0.125rem;
+    padding: 0.125rem;
     border-radius: var(--radius-lg);
     background: var(--secondary);
-  }
-  .segmented-control-item[data-active='true'] {
-    background: var(--background);
-    color: var(--foreground);
-    box-shadow: var(--surface-shadow);
   }
 }
 

@@ -20,7 +20,7 @@ const SEV_COLORS: Record<string, { bg: string; fg: string; light: string }> = {
   CRITICAL: { bg: '#dc2626', fg: '#ffffff', light: '#fef2f2' },
   HIGH: { bg: '#ea580c', fg: '#ffffff', light: '#fff7ed' },
   MEDIUM: { bg: '#ca8a04', fg: '#ffffff', light: '#fefce8' },
-  LOW: { bg: '#2563eb', fg: '#ffffff', light: '#eff6ff' },
+  LOW: { bg: '#64748b', fg: '#ffffff', light: '#f1f5f9' },
   UNKNOWN: { bg: '#6b7280', fg: '#ffffff', light: '#f9fafb' },
 };
 
@@ -200,7 +200,7 @@ function ReportSnapshot({
               ['Current step', humanize(scan.current_step) || '—'],
               ['Started', formatDate(scan.started_at)],
               ['Completed', formatDate(scan.completed_at)],
-              ['Freshness', item ? `${item.freshness_hours}h` : '—'],
+              ['Scan age', item ? formatFreshness(item.freshness_hours) : '—'],
             ] as [string, string][]
           ).map(([label, value]) => (
             <tr key={label}>
@@ -234,6 +234,12 @@ function ReportSnapshot({
       </table>
     </div>
   );
+}
+
+function formatFreshness(hours: number) {
+  return hours >= 48
+    ? `${Math.floor(hours / 24)} days`
+    : `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
 }
 
 function ReportFilters({ filterSummary }: { filterSummary: string[] }) {
@@ -691,9 +697,7 @@ function StatusReportContent() {
           fontSize: 13,
           fontWeight: 700,
           color: '#fff',
-          background:
-            'linear-gradient(135deg,var(--primary),color-mix(in srgb, var(--primary) 82%, black))',
-          boxShadow: '0 0 18px color-mix(in srgb, var(--primary) 28%, transparent)',
+          background: '#374151',
           cursor: 'pointer',
         }}
       >

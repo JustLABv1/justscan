@@ -52,7 +52,10 @@ export function SegmentedControl<T extends string>({
             key={option.id}
             id={option.id}
             aria-label={typeof option.label === 'string' ? option.label : undefined}
-            className={cx('segmented-control-item', itemClassName)}
+            className={cx(
+              'px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground data-[selected]:bg-background data-[selected]:text-foreground data-[selected]:shadow-sm dark:data-[selected]:bg-input',
+              itemClassName
+            )}
             data-active={active ? 'true' : 'false'}
             data-size={size}
             style={getItemStyle?.(option, active)}

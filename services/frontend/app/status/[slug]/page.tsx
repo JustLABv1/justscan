@@ -31,8 +31,8 @@ import {
   Select,
   Skeleton,
   Table,
-  Tooltip,
 } from '@/components/ui';
+import { DayBars } from '@/components/ui/day-bars';
 import { Clock01Icon, LockIcon, Refresh01Icon } from 'hugeicons-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -67,14 +67,14 @@ const ACTIVE_SCAN_STATUSES = new Set([
   'queued_in_xray',
 ]);
 
-/** Background class for each status tone (history bars). */
-const TONE_BG: Record<StatusDotTone, string> = {
-  danger: 'bg-destructive',
-  warning: 'bg-warning',
-  success: 'bg-success',
-  accent: 'bg-info',
-  neutral: 'bg-muted-foreground',
-  muted: 'bg-muted-foreground/30',
+/** Chart color for each status tone (history bars). */
+const TONE_COLORS: Record<StatusDotTone, string> = {
+  danger: 'var(--destructive)',
+  warning: 'var(--warning)',
+  success: 'var(--success)',
+  accent: 'var(--info)',
+  neutral: 'var(--muted-foreground)',
+  muted: 'var(--muted-foreground)',
 };
 
 const EXPOSURE_PRIORITY: Record<string, number> = {
@@ -341,70 +341,23 @@ function RecentScanStrip({
   const historyDays = getScanHistoryDays(item, scans);
 
   if (!hasLoadedHistory) {
-    return (
-      <div className="flex items-end gap-1" aria-label="Loading 14 day scan history">
-        {Array.from({ length: RECENT_SCAN_SEGMENTS }, (_, index) => (
-          <Skeleton key={`scan-history-skeleton-${index}`} className="h-8 w-2.5 rounded-sm" />
-        ))}
-      </div>
-    );
+    return <Skeleton className="h-10 w-48 rounded-md" />;
   }
 
   return (
-    <div className="flex items-end gap-1" aria-label="14 day scan history">
-      {historyDays.map((day) => {
-        const meta = day.scan ? getScanHistoryMeta(day.scan) : null;
-        const content = (
-          <span className="flex h-8 w-2.5 shrink-0 items-end rounded-sm bg-muted p-px" aria-hidden>
-            <span
-              className={cn(
-                'h-full w-full rounded-sm transition-colors duration-150',
-                meta ? TONE_BG[meta.tone] : 'bg-border',
-                day.scan && !day.scan.is_latest && 'opacity-85'
-              )}
-            />
-          </span>
-        );
-
-        if (!day.scan) {
-          return (
-            <span key={day.key} aria-label={`${day.label}: no scans`}>
-              {content}
-            </span>
-          );
-        }
-        if (!canOpenScans) {
-          return (
-            <span
-              key={day.key}
-              aria-label={`${day.label}: ${formatScanHistoryOptionLabel(day.scan)}`}
-              title={`${day.label}: ${formatScanHistoryOptionLabel(day.scan)}`}
-            >
-              {content}
-            </span>
-          );
-        }
-
-        const label = `${day.label}: ${formatScanHistoryOptionLabel(day.scan)}${day.scanCount > 1 ? ` · ${day.scanCount} scans` : ''}`;
-        return (
-          <Tooltip key={day.key} delay={100}>
-            <Tooltip.Trigger aria-label={label}>
-              <Link
-                href={`/scans/details/${day.scan.scan_id}`}
-                aria-label={label}
-                className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {content}
-              </Link>
-            </Tooltip.Trigger>
-            <Tooltip.Content showArrow>
-              <Tooltip.Arrow />
-              {label}
-            </Tooltip.Content>
-          </Tooltip>
-        );
+    <DayBars
+      label="Findings per day, last 14 days"
+      days={historyDays.map(({ key, label, scan, scanCount }) => {
+        if (!scan) return { key, label: `${label}: no scans`, value: null, color: '' };
+        return {
+          key,
+          label: `${label}: ${formatScanHistoryOptionLabel(scan)}${scanCount > 1 ? ` · ${scanCount} scans` : ''}`,
+          value: getFindingTotal(scan),
+          color: TONE_COLORS[getScanHistoryMeta(scan).tone],
+          href: canOpenScans ? `/scans/details/${scan.scan_id}` : undefined,
+        };
       })}
-    </div>
+    />
   );
 }
 

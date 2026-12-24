@@ -1,6 +1,7 @@
 'use client';
 
 import { Chip } from '@/components/ui';
+import { ShareBar } from '@/components/ui/share-bars';
 
 import { useWorkScope } from '@/hooks/use-work-scope';
 import type { OwnerType } from '@/lib/api';
@@ -159,30 +160,32 @@ export function StatusBadge({
   );
 }
 
-const SEVERITY_CONFIG: Record<string, { label: string; tone: BadgeTone }> = {
-  CRITICAL: { label: 'Critical', tone: 'danger' },
-  HIGH: { label: 'High', tone: 'warning' },
-  MEDIUM: { label: 'Medium', tone: 'accent' },
-  LOW: { label: 'Low', tone: 'default' },
-  UNKNOWN: { label: 'Unknown', tone: 'default' },
-};
+/** Severity has its own scale, so a "High" never looks like a generic warning. */
+const SEVERITY_BADGE_STYLES = {
+  critical: 'border-severity-critical/30 bg-severity-critical/12 text-foreground',
+  high: 'border-severity-high/30 bg-severity-high/12 text-foreground',
+  medium: 'border-severity-medium/30 bg-severity-medium/12 text-foreground',
+  low: 'border-severity-low/30 bg-severity-low/12 text-foreground',
+  unknown: 'border-border bg-muted text-muted-foreground',
+} as const;
+
+type SeverityLevel = keyof typeof SEVERITY_BADGE_STYLES;
+
+function severityLevel(severity?: string | null): SeverityLevel {
+  const level = (severity ?? '').trim().toLowerCase();
+  return level in SEVERITY_BADGE_STYLES ? (level as SeverityLevel) : 'unknown';
+}
 
 export function SeverityBadge({ severity }: { severity: string }) {
-  const config = SEVERITY_CONFIG[severity] ?? SEVERITY_CONFIG.UNKNOWN;
+  const level = severityLevel(severity);
 
   return (
-    <Chip color={config.tone} size="sm" variant="soft">
-      {config.label}
+    <Chip className={cn('gap-1.5 border', SEVERITY_BADGE_STYLES[level])} size="sm" variant="soft">
+      <span aria-hidden className={cn('size-1.5 rounded-full', SEVERITY_BAR_COLORS[level])} />
+      {SEVERITY_BAR_LABELS[level]}
     </Chip>
   );
 }
-
-const SEVERITY_COUNT_TONES: Record<'critical' | 'high' | 'medium' | 'low', BadgeTone> = {
-  critical: 'danger',
-  high: 'warning',
-  medium: 'accent',
-  low: 'default',
-};
 
 const SEVERITY_LEVEL_LABELS = {
   critical: 'Critical',
@@ -201,14 +204,15 @@ export function SevCount({
   /** Show "3 High" instead of a bare number. Use where no column header names the severity. */
   labeled?: boolean;
 }) {
-  const tone = count > 0 ? SEVERITY_COUNT_TONES[level] : 'default';
   const description = `${count.toLocaleString()} ${SEVERITY_LEVEL_LABELS[level].toLowerCase()}`;
 
   return (
     <Chip
       aria-label={description}
-      className="min-w-10 justify-center tabular-nums"
-      color={tone}
+      className={cn(
+        'min-w-10 justify-center border tabular-nums',
+        SEVERITY_BADGE_STYLES[count > 0 ? level : 'unknown']
+      )}
       size="sm"
       title={description}
       variant="soft"
@@ -226,6 +230,14 @@ const SEVERITY_BAR_COLORS = {
   unknown: 'bg-muted-foreground/40',
 } as const;
 
+const SEVERITY_CHART_COLORS = {
+  critical: 'var(--severity-critical)',
+  high: 'var(--severity-high)',
+  medium: 'var(--severity-medium)',
+  low: 'var(--severity-low)',
+  unknown: 'var(--muted-foreground)',
+} as const;
+
 const SEVERITY_TEXT_COLORS = {
   critical: 'text-severity-critical',
   high: 'text-severity-high',
@@ -238,9 +250,7 @@ const SEVERITY_BAR_LABELS = { ...SEVERITY_LEVEL_LABELS, unknown: 'Unknown' } as 
 
 /**
  * Severity mix for one scan or image as a stacked bar: the worst level and its
- * count lead, the bar shows the proportions, the total closes. Each segment
- * grows with its count but keeps a minimum width, so a single critical stays
- * visible next to hundreds of lows. The exact breakdown is in the title and
+ * count lead, the bar shows the proportions, the total closes. The exact breakdown is in the title and
  * the accessible label.
  */
 export function SeverityCounts({
@@ -289,21 +299,14 @@ export function SeverityCounts({
       <span className={cn('shrink-0 font-semibold tabular-nums', SEVERITY_TEXT_COLORS[worstLevel])}>
         {worstCount.toLocaleString()} {SEVERITY_BAR_LABELS[worstLevel]}
       </span>
-      <span
-        aria-hidden
-        className="flex h-1.5 w-20 min-w-12 shrink overflow-hidden rounded-full bg-muted"
-      >
-        {levels.map(([level, count]) => (
-          <span
-            key={level}
-            className={cn(
-              'h-full min-w-1 border-r border-card last:border-r-0',
-              SEVERITY_BAR_COLORS[level]
-            )}
-            style={{ flexGrow: count, flexBasis: 0 }}
-          />
-        ))}
-      </span>
+      <ShareBar
+        className="w-20 min-w-12 shrink"
+        parts={levels.map(([level, count]) => ({
+          key: level,
+          value: count,
+          color: SEVERITY_CHART_COLORS[level],
+        }))}
+      />
       <span className="shrink-0 tabular-nums text-muted-foreground">
         {total.toLocaleString()} total
       </span>
@@ -361,6 +364,8 @@ export function OwnershipBadge({
   const workScope = useWorkScope();
   const resolvedType = ownerType === 'org' || ownerType === 'system' ? ownerType : 'user';
   const orgName = ownerOrgId ? orgNamesById?.[ownerOrgId] : undefined;
+  // In your own workspace everything is yours; only exceptions deserve a label.
+  if (workScope.kind !== 'org' && resolvedType === 'user') return null;
   const isSharedIntoCurrentOrg = workScope.kind === 'org' && resolvedType === 'user';
   const label = isSharedIntoCurrentOrg
     ? 'User-owned'

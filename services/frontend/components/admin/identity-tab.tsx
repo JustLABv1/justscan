@@ -1,5 +1,7 @@
 'use client';
 
+import { EmptyState } from '@/components/ui/empty-state';
+import { ListPanel, ListToolbar } from '@/components/ui/list-panel';
 import { ResourceList } from '@/components/ui/resource-list';
 import { humanize, labelFor, ROLE_LABELS, pluralize } from '@/lib/labels';
 import { StatusTag, toneFromChipColor } from '@/components/ui/status-dot';
@@ -50,7 +52,13 @@ import {
   TextArea,
   useOverlayState,
 } from '@/components/ui';
-import { Delete01Icon, PencilEdit01Icon, PlusSignIcon, Refresh01Icon } from 'hugeicons-react';
+import {
+  Delete01Icon,
+  PencilEdit01Icon,
+  PlusSignIcon,
+  Refresh01Icon,
+  Shield01Icon,
+} from 'hugeicons-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 function parseDelimitedList(value: string) {
@@ -422,7 +430,7 @@ export function IdentityTab() {
   }
 
   function providerStepTitle(step: number) {
-    if (step === 0) return 'Connection Basics';
+    if (step === 0) return 'Connection basics';
     if (step === 1) return 'Access Rules';
     return 'Claims and Ordering';
   }
@@ -620,7 +628,7 @@ export function IdentityTab() {
   async function handleDeleteMapping(mappingId: string) {
     if (!selectedProvider) return;
     const ok = await confirm({
-      title: 'Delete Claim Mapping',
+      title: 'Delete claim mapping',
       message: 'Remove this OIDC claim mapping rule?',
       confirmLabel: 'Delete',
       variant: 'danger',
@@ -696,7 +704,7 @@ export function IdentityTab() {
   async function handleDeleteOverride(overrideId: string) {
     if (!selectedProvider) return;
     const ok = await confirm({
-      title: 'Delete Role Override',
+      title: 'Delete role override',
       message: 'Remove this role override rule?',
       confirmLabel: 'Delete',
       variant: 'danger',
@@ -759,110 +767,121 @@ export function IdentityTab() {
         providersLoading={loading}
       />
 
-      <Card className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <SearchField
-            name="admin-identity-provider-search"
-            variant="secondary"
-            className="w-full sm:max-w-sm"
-          >
-            <SearchField.Group>
-              <SearchField.SearchIcon />
-              <SearchField.Input
-                placeholder="Filter providers by name, display name, or issuer..."
+      {!loading && providers.length === 0 ? (
+        <EmptyState
+          framed
+          icon={<Shield01Icon aria-hidden />}
+          title="No identity provider yet"
+          description="Connect an OIDC provider so people can sign in with their company account."
+          action={{ label: 'Add provider', onClick: openCreateProvider }}
+        />
+      ) : (
+        <ListPanel>
+          <ListToolbar
+            search={
+              <SearchField
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              <SearchField.ClearButton />
-            </SearchField.Group>
-          </SearchField>
-          <Button variant="secondary" onPress={openCreateProvider}>
-            <PlusSignIcon size={15} />
-            Add provider
-          </Button>
-        </div>
+                onChange={(value) => setSearch(value)}
+                name="admin-identity-provider-search"
+                variant="secondary"
+              >
+                <SearchField.Group>
+                  <SearchField.SearchIcon />
+                  <SearchField.Input
+                    aria-label="Search identity providers"
+                    placeholder="Search providers"
+                  />
+                  <SearchField.ClearButton />
+                </SearchField.Group>
+              </SearchField>
+            }
+          >
+            <Button variant="secondary" onPress={openCreateProvider}>
+              <PlusSignIcon size={15} />
+              Add provider
+            </Button>
+          </ListToolbar>
 
-        <ResourceList aria-label="OIDC providers">
-          {filteredProviders.length === 0 && (
-            <li className="px-4 py-10 text-center text-sm text-muted-foreground">
-              {loading ? 'Loading providers…' : 'No providers found.'}
-            </li>
-          )}
-          {filteredProviders.map((provider) => (
-            <ResourceList.Item
-              key={provider.name}
-              title={provider.display_name || provider.name}
-              description={provider.issuer_url}
-              selected={provider.name === selectedProvider?.name}
-              onClick={() => setSelectedProvider(provider)}
-              meta={
-                <StatusTag tone={provider.enabled ? 'success' : 'muted'}>
-                  {provider.enabled ? 'Enabled' : 'Disabled'}
-                </StatusTag>
-              }
-              actions={
-                <RowActionsMenu
-                  label={`Open actions for provider ${provider.display_name}`}
-                  items={[
-                    {
-                      id: 'toggle',
-                      label: provider.enabled ? 'Disable provider' : 'Enable provider',
-                      icon: <Refresh01Icon size={15} />,
-                      onAction: () => {
-                        void handleToggleEnabled(provider);
+          <ResourceList bordered={false} aria-label="OIDC providers">
+            {filteredProviders.length === 0 && (
+              <li className="px-4 py-10 text-center text-sm text-muted-foreground">
+                {loading ? 'Loading providers…' : 'No provider matches your search.'}
+              </li>
+            )}
+            {filteredProviders.map((provider) => (
+              <ResourceList.Item
+                key={provider.name}
+                title={provider.display_name || provider.name}
+                description={provider.issuer_url}
+                selected={provider.name === selectedProvider?.name}
+                onClick={() => setSelectedProvider(provider)}
+                meta={
+                  <StatusTag tone={provider.enabled ? 'success' : 'muted'}>
+                    {provider.enabled ? 'Enabled' : 'Disabled'}
+                  </StatusTag>
+                }
+                actions={
+                  <RowActionsMenu
+                    label={`Open actions for provider ${provider.display_name}`}
+                    items={[
+                      {
+                        id: 'toggle',
+                        label: provider.enabled ? 'Disable provider' : 'Enable provider',
+                        icon: <Refresh01Icon size={15} />,
+                        onAction: () => {
+                          void handleToggleEnabled(provider);
+                        },
                       },
-                    },
-                    {
-                      id: 'edit',
-                      label: 'Edit provider',
-                      icon: <PencilEdit01Icon size={15} />,
-                      onAction: () => openEditProvider(provider),
-                    },
-                    {
-                      id: 'delete',
-                      label: 'Delete provider',
-                      icon: <Delete01Icon size={15} />,
-                      variant: 'danger',
-                      onAction: () => {
-                        void handleDeleteProvider(provider.name);
+                      {
+                        id: 'edit',
+                        label: 'Edit provider',
+                        icon: <PencilEdit01Icon size={15} />,
+                        onAction: () => openEditProvider(provider),
                       },
-                    },
-                  ]}
-                />
-              }
-            >
-              {provider.name === selectedProvider?.name && (
-                <p className="text-xs text-muted-foreground">
-                  Selected · {pluralize(mappings.length, 'mapping')} ·{' '}
-                  {pluralize(roleOverrides.length, 'override')}
-                </p>
-              )}
-            </ResourceList.Item>
-          ))}
-        </ResourceList>
-      </Card>
+                      {
+                        id: 'delete',
+                        label: 'Delete provider',
+                        icon: <Delete01Icon size={15} />,
+                        variant: 'danger',
+                        onAction: () => {
+                          void handleDeleteProvider(provider.name);
+                        },
+                      },
+                    ]}
+                  />
+                }
+              >
+                {provider.name === selectedProvider?.name && (
+                  <p className="text-xs text-muted-foreground">
+                    Selected · {pluralize(mappings.length, 'mapping')} ·{' '}
+                    {pluralize(roleOverrides.length, 'override')}
+                  </p>
+                )}
+              </ResourceList.Item>
+            ))}
+          </ResourceList>
+        </ListPanel>
+      )}
 
-      {!selectedProvider && (
-        <Card className="border border-border/60 bg-muted/30">
-          <Card.Content>
-            <p className="text-sm text-muted-foreground">
-              Select a provider row above to configure claim mappings, role overrides, and claim
-              sync preview.
-            </p>
-          </Card.Content>
-        </Card>
+      {!selectedProvider && providers.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          Select a provider to set up its claim mappings and role overrides.
+        </p>
       )}
 
       {selectedProvider && (
         <div className="grid gap-4 xl:grid-cols-2">
-          <Card className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold">Claim mappings</h3>
+          <Card className="gap-0 py-0">
+            <Card.Header className="flex items-start justify-between gap-3 border-b border-border py-4">
+              <div className="min-w-0 flex-1">
+                <Card.Title>Claim mappings</Card.Title>
+                <Card.Description>Which organizations a claim gives access to.</Card.Description>
+              </div>
               <Button size="sm" variant="secondary" onPress={openCreateMapping}>
                 Add mapping
               </Button>
-            </div>
-            <ResourceList aria-label="Claim mappings">
+            </Card.Header>
+            <ResourceList bordered={false} aria-label="Claim mappings">
               {mappings.length === 0 && (
                 <li className="px-4 py-6 text-sm text-muted-foreground">No mappings configured.</li>
               )}
@@ -905,14 +924,17 @@ export function IdentityTab() {
             </ResourceList>
           </Card>
 
-          <Card className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold">Role overrides</h3>
+          <Card className="gap-0 py-0">
+            <Card.Header className="flex items-start justify-between gap-3 border-b border-border py-4">
+              <div className="min-w-0 flex-1">
+                <Card.Title>Role overrides</Card.Title>
+                <Card.Description>Roles that replace the one a mapping grants.</Card.Description>
+              </div>
               <Button size="sm" variant="secondary" onPress={openCreateOverride}>
                 Add override
               </Button>
-            </div>
-            <ResourceList aria-label="Role overrides">
+            </Card.Header>
+            <ResourceList bordered={false} aria-label="Role overrides">
               {roleOverrides.length === 0 && (
                 <li className="px-4 py-6 text-sm text-muted-foreground">
                   No overrides configured.
@@ -954,7 +976,7 @@ export function IdentityTab() {
       )}
 
       {selectedProvider && (
-        <Card className="space-y-4">
+        <Card className="px-4">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
             <div className="space-y-1">
               <h3 className="text-base font-semibold">Live OIDC diagnostics</h3>
@@ -1052,14 +1074,14 @@ export function IdentityTab() {
               <div className="space-y-2">
                 <Disclosure>
                   <Disclosure.Heading>
-                    <Disclosure.Trigger className="flex w-full items-center justify-between rounded-xl border border-border/60 px-3 py-2 text-sm font-medium">
+                    <Disclosure.Trigger className="flex w-full items-center justify-between rounded-lg border border-border/60 px-3 py-2 text-sm font-medium">
                       View raw ID token claims
                       <Disclosure.Indicator />
                     </Disclosure.Trigger>
                   </Disclosure.Heading>
                   <Disclosure.Content>
                     <Disclosure.Body className="pt-2">
-                      <pre className="max-h-[32rem] overflow-auto rounded-xl bg-muted p-4 text-xs leading-5">
+                      <pre className="max-h-[32rem] overflow-auto rounded-lg bg-muted p-4 text-xs leading-5">
                         {JSON.stringify(debugReport.id_token_claims, null, 2)}
                       </pre>
                     </Disclosure.Body>
@@ -1067,14 +1089,14 @@ export function IdentityTab() {
                 </Disclosure>
                 <Disclosure>
                   <Disclosure.Heading>
-                    <Disclosure.Trigger className="flex w-full items-center justify-between rounded-xl border border-border/60 px-3 py-2 text-sm font-medium">
+                    <Disclosure.Trigger className="flex w-full items-center justify-between rounded-lg border border-border/60 px-3 py-2 text-sm font-medium">
                       View raw UserInfo claims
                       <Disclosure.Indicator />
                     </Disclosure.Trigger>
                   </Disclosure.Heading>
                   <Disclosure.Content>
                     <Disclosure.Body className="pt-2">
-                      <pre className="max-h-[32rem] overflow-auto rounded-xl bg-muted p-4 text-xs leading-5">
+                      <pre className="max-h-[32rem] overflow-auto rounded-lg bg-muted p-4 text-xs leading-5">
                         {JSON.stringify(debugReport.userinfo_claims ?? {}, null, 2)}
                       </pre>
                     </Disclosure.Body>
@@ -1091,8 +1113,8 @@ export function IdentityTab() {
       )}
 
       {selectedProvider && (
-        <Card className="space-y-4">
-          <h3 className="text-base font-semibold">Claim Sync Preview</h3>
+        <Card className="px-4">
+          <h3 className="text-base font-semibold">Claim sync preview</h3>
           <form
             className="grid gap-3 lg:grid-cols-[1fr_1fr_auto] lg:items-end"
             onSubmit={handlePreview}
@@ -1120,7 +1142,7 @@ export function IdentityTab() {
               />
             </div>
             <Button type="submit" variant="secondary" isDisabled={previewLoading}>
-              {previewLoading ? 'Running...' : 'Run Preview'}
+              {previewLoading ? 'Running…' : 'Run preview'}
             </Button>
           </form>
 
@@ -1214,7 +1236,7 @@ export function IdentityTab() {
                       <div className="space-y-4">
                         <Card className="border border-border/60 bg-card">
                           <Card.Content className="space-y-4">
-                            <p className="text-sm font-semibold">Provider Identity</p>
+                            <p className="text-sm font-semibold">Provider identity</p>
                             <div className="grid gap-4 md:grid-cols-2">
                               <div className="space-y-1.5">
                                 <p className="text-sm text-muted-foreground">
@@ -1247,7 +1269,7 @@ export function IdentityTab() {
                         </Card>
                         <Card className="border border-border/60 bg-card">
                           <Card.Content className="space-y-4">
-                            <p className="text-sm font-semibold">OIDC Handshake</p>
+                            <p className="text-sm font-semibold">OIDC connection</p>
                             <div className="grid gap-4 md:grid-cols-2">
                               <div className="space-y-1.5 md:col-span-2">
                                 <p className="text-sm text-muted-foreground">
@@ -1332,7 +1354,7 @@ export function IdentityTab() {
                       <div className="space-y-4">
                         <Card className="border border-border/60 bg-card">
                           <Card.Content className="space-y-4">
-                            <p className="text-sm font-semibold">Scope and Admin Signals</p>
+                            <p className="text-sm font-semibold">Scopes and admin access</p>
                             <div className="grid gap-4 md:grid-cols-2">
                               <div className="space-y-1.5 md:col-span-2">
                                 <p className="text-sm text-muted-foreground">
@@ -1351,7 +1373,7 @@ export function IdentityTab() {
                                 </p>
                               </div>
                               <div className="space-y-1.5">
-                                <p className="text-sm text-muted-foreground">Admin Groups</p>
+                                <p className="text-sm text-muted-foreground">Admin groups</p>
                                 <Input
                                   className="w-full"
                                   variant="secondary"
@@ -1361,7 +1383,7 @@ export function IdentityTab() {
                                 />
                               </div>
                               <div className="space-y-1.5">
-                                <p className="text-sm text-muted-foreground">Admin Roles</p>
+                                <p className="text-sm text-muted-foreground">Admin roles</p>
                                 <Input
                                   className="w-full"
                                   variant="secondary"
@@ -1375,10 +1397,10 @@ export function IdentityTab() {
                         </Card>
                         <Card className="border border-border/60 bg-card">
                           <Card.Content className="space-y-4">
-                            <p className="text-sm font-semibold">Provider Filters</p>
+                            <p className="text-sm font-semibold">Provider filters</p>
                             <div className="grid gap-4 md:grid-cols-2">
                               <div className="space-y-1.5">
-                                <p className="text-sm text-muted-foreground">Included Groups</p>
+                                <p className="text-sm text-muted-foreground">Included groups</p>
                                 <Input
                                   className="w-full"
                                   variant="secondary"
@@ -1388,7 +1410,7 @@ export function IdentityTab() {
                                 />
                               </div>
                               <div className="space-y-1.5">
-                                <p className="text-sm text-muted-foreground">Excluded Groups</p>
+                                <p className="text-sm text-muted-foreground">Excluded groups</p>
                                 <Input
                                   className="w-full"
                                   variant="secondary"
@@ -1398,7 +1420,7 @@ export function IdentityTab() {
                                 />
                               </div>
                               <div className="space-y-1.5">
-                                <p className="text-sm text-muted-foreground">Included Org Names</p>
+                                <p className="text-sm text-muted-foreground">Included org names</p>
                                 <Input
                                   className="w-full"
                                   variant="secondary"
@@ -1408,7 +1430,7 @@ export function IdentityTab() {
                                 />
                               </div>
                               <div className="space-y-1.5">
-                                <p className="text-sm text-muted-foreground">Excluded Org Names</p>
+                                <p className="text-sm text-muted-foreground">Excluded org names</p>
                                 <Input
                                   className="w-full"
                                   variant="secondary"
@@ -1427,10 +1449,10 @@ export function IdentityTab() {
                       <div className="space-y-4">
                         <Card className="border border-border/60 bg-card">
                           <Card.Content className="space-y-4">
-                            <p className="text-sm font-semibold">Claim Extraction</p>
+                            <p className="text-sm font-semibold">Claim extraction</p>
                             <div className="grid gap-4 md:grid-cols-2">
                               <div className="space-y-1.5">
-                                <p className="text-sm text-muted-foreground">Groups Claim</p>
+                                <p className="text-sm text-muted-foreground">Groups claim</p>
                                 <Input
                                   className="w-full"
                                   variant="secondary"
@@ -1440,7 +1462,7 @@ export function IdentityTab() {
                                 />
                               </div>
                               <div className="space-y-1.5">
-                                <p className="text-sm text-muted-foreground">Roles Claim</p>
+                                <p className="text-sm text-muted-foreground">Roles claim</p>
                                 <Input
                                   className="w-full"
                                   variant="secondary"
@@ -1457,7 +1479,7 @@ export function IdentityTab() {
                             <p className="text-sm font-semibold">Presentation and Ordering</p>
                             <div className="grid gap-4 md:grid-cols-2">
                               <div className="space-y-1.5">
-                                <p className="text-sm text-muted-foreground">Button Color</p>
+                                <p className="text-sm text-muted-foreground">Button color</p>
                                 <Input
                                   className="w-full"
                                   variant="secondary"
@@ -1467,7 +1489,7 @@ export function IdentityTab() {
                                 />
                               </div>
                               <div className="space-y-1.5">
-                                <p className="text-sm text-muted-foreground">Sort Order</p>
+                                <p className="text-sm text-muted-foreground">Sort order</p>
                                 <Input
                                   className="w-full"
                                   type="number"
@@ -1558,7 +1580,7 @@ export function IdentityTab() {
                   <Card className="border border-border/60 bg-muted/30">
                     <Card.Content className="space-y-1.5">
                       <p className="text-xs font-medium text-muted-foreground">
-                        Template Variables
+                        Template variables
                       </p>
                       <p className="text-sm text-muted-foreground">
                         Use {'{claim}'} for the full claim, {'{suffix}'} for prefix leftovers or the
@@ -1712,7 +1734,7 @@ export function IdentityTab() {
                         <Card className="border border-border/60 bg-muted/30">
                           <Card.Content className="space-y-1.5">
                             <p className="text-xs font-medium text-muted-foreground">
-                              Live Preview
+                              Live preview
                             </p>
                             <label
                               className="text-sm text-muted-foreground"

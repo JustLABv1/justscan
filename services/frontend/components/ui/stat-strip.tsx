@@ -1,8 +1,20 @@
-import type { ReactNode } from 'react';
+import { Children, type ReactNode } from 'react';
 import { Card } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { RollingNumber } from '@/components/panelui/rolling-number';
-import { StatusDot, type StatusDotTone } from '@/components/ui/status-dot';
+import { StatusDot, type SeverityDotTone, type StatusDotTone } from '@/components/ui/status-dot';
+
+// One column per cell, so a strip never ends in an empty grey slot.
+const STRIP_COLUMNS: Record<number, string> = {
+  1: 'grid-cols-1',
+  2: 'md:grid-cols-2',
+  3: 'md:grid-cols-3',
+  4: 'md:grid-cols-4',
+  5: 'md:grid-cols-5',
+  6: 'md:grid-cols-3 lg:grid-cols-6',
+  7: 'md:grid-cols-7',
+  8: 'md:grid-cols-4 lg:grid-cols-8',
+};
 
 /** One bordered card containing divided statistic cells. */
 export function StatStrip({ children, className }: { children: ReactNode; className?: string }) {
@@ -10,7 +22,8 @@ export function StatStrip({ children, className }: { children: ReactNode; classN
     <Card className="gap-0 overflow-hidden py-0">
       <div
         className={cn(
-          'grid grid-cols-2 gap-px bg-border md:grid-cols-3 lg:grid-cols-5 [&>*:last-child:nth-child(odd)]:col-span-2 md:[&>*:last-child:nth-child(odd)]:col-span-1',
+          'grid grid-cols-2 gap-px bg-border [&>*:last-child:nth-child(odd)]:col-span-2 md:[&>*:last-child:nth-child(odd)]:col-span-1',
+          STRIP_COLUMNS[Children.toArray(children).length],
           className
         )}
       >
@@ -34,7 +47,7 @@ export function StatStripItem({
   label: string;
   value: ReactNode;
   hint?: ReactNode;
-  tone?: StatusDotTone | 'default';
+  tone?: StatusDotTone | SeverityDotTone | 'default';
   mono?: boolean;
   selected?: boolean;
   /** The figure the page is about: twice as wide, larger, in its tone colour. */

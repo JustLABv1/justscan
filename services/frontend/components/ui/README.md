@@ -47,6 +47,54 @@ Use `pnpm lint`, `pnpm exec tsc --noEmit`, and `pnpm build` after changing share
 controls. Also exercise selection, keyboard focus, and nested overlays in the
 browser; a type check cannot verify these behaviors.
 
-### Statistic cards
+### Charts and particles
 
-Use `StatCard` for page-level metrics across the dashboard, scans, repository pages, and admin views. It owns the single surface, padding, label/value typography, optional icon/hint, and semantic tone. Use `onPress` for navigation or filtering and `selected` for a toggled filter; do not restyle a `Button` or `Card` to create another metric design. Use `StatCardSkeleton` while loading. Legacy `variant` values remain source-compatible and share the same appearance. Metric grids use `gap-3`; only the column count changes with the page layout.
+Charts come from [Bklit](https://ui.bklit.com) (`@bklit` in `components.json`). The
+installed sources in `components/charts/` stay as shipped; do not edit or import them
+in pages. Use the wrappers here, which add tokens, tooltips, and a table for screen readers:
+
+- `ParticleTrend`: one value over time, drawn as a particle line.
+- `SeverityTrend`: `ParticleTrend` with a severity selector above it.
+- `DayBars`: one small bar per day for a table row, with a tooltip and link per day.
+- `RankedBars`: categories compared by length, such as the most used tools.
+- `ShareBar`: one thin bar split into shares, such as the severity mix in a list row.
+  Always put the values next to it as text.
+- `StackedBars` and `ChartLegend`: parts of a whole per day or per scan, with optional
+  totals and click targets.
+
+`pnpm dlx shadcn@latest add @bklit/<name>` appends its own `--chart-*` colors and a dark
+variant to `app/globals.css`. Remove that block again: the chart tokens live in
+`app/ui-theme.css`.
+
+`ScanHologram` (`components/scans/`) is the particle picture of a pending or running scan. Each
+pipeline stage maps to a shape in `scan-live-view.tsx`; add new stages there.
+
+`ParticleField` draws drifting particles behind a hero. It is
+decorative, takes its color from `currentColor`, pauses off screen, and stands still with
+reduced motion. Keep it away from tables and forms.
+
+### Statistics
+
+Use `StatStrip` with `StatStripItem` for the figures of a page: one bordered card with a
+cell per figure. Numbers roll when they change, `tone` takes a status or a severity, and
+`onPress` turns a cell into a filter. Do not restyle a `Card` or `Button` for another
+metric design.
+
+Figures that are parts of one whole, such as severities, are not a strip: show the total
+with its breakdown, as in `FindingsOverview` on the dashboard.
+
+### Which component for what
+
+| Need                                | Use                            | Not                                                          |
+| ----------------------------------- | ------------------------------ | ------------------------------------------------------------ |
+| Records compared by column          | `Table` in a `ListPanel`       | PanelUI Table: no row links, selection, or keyboard rows     |
+| Things with one or two details      | `ResourceList`                 | `Table`                                                      |
+| Figures of a page                   | `StatStrip`                    | PanelUI Kpi or Stat: one card per figure takes too much room |
+| One choice, with pictures or prices | `ChoiceCards`                  | radio buttons                                                |
+| One choice, two to four short words | `SegmentedControl`             | `Tabs`, which switch content                                 |
+| Chat turns and the field below them | PanelUI `Message` and `Prompt` | `Card` and `TextArea`                                        |
+| Progress of a running job           | `ProgressBar`                  | a chart                                                      |
+| Missing page                        | PanelUI `NotFound`             | `EmptyState`, which is for empty lists                       |
+
+PanelUI's Timeline, Toolbar, Inspector, Day Grid, Range Meter, and Usage are made for
+editors, habits, and model budgets; nothing in JustScan needs them today.

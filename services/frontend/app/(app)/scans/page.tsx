@@ -4,9 +4,10 @@ import { AlertDialog } from '@/components/ui/alert-dialog';
 import { DateRangeFilter } from '@/components/ui/date-range-filter';
 import { Tabs } from '@/components/panelui/tabs';
 import { ScanHistoryTable } from '@/components/scans/scan-history';
-import { ImageOverviewTable } from '@/components/scans/image-overview-table';
+import { artifactKey, ScanResultsTable } from '@/components/scans/scan-results-table';
 import { FilterDisclosureTrigger } from '@/components/ui/filter-toolbar';
 import { PageContainer, PageTitle } from '@/components/ui/page-header';
+import { QuickScan } from '@/components/scans/quick-scan';
 import { useWorkScope } from '@/hooks/use-work-scope';
 import {
   getRecentActivityBounds,
@@ -16,14 +17,14 @@ import {
 import {
   BACKGROUND_JOB_FINISHED_EVENT,
   announceBackgroundJobEnqueued,
-  deleteScanImageGroup,
+  deleteScanArtifactGroup,
   isScanGroupDeletionJob,
-  listScanImages,
+  listScanArtifacts,
   listScans,
   type Scan,
   openBackgroundProcessCenter,
   type BackgroundJob,
-  type ImageOverview,
+  type ArtifactSummary,
 } from '@/lib/api';
 import { deferEffect } from '@/lib/defer-effect';
 import { useToast } from '@/components/toast';
@@ -41,7 +42,7 @@ import {
   Select,
   Spinner,
 } from '@/components/ui';
-import { GitCompareIcon, PlusSignIcon } from 'hugeicons-react';
+import { GitCompareIcon } from 'hugeicons-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 
@@ -135,13 +136,14 @@ function ScopedScans() {
 
   const [history, setHistory] = useState(searchParams.get('view') === 'history');
   const [scans, setScans] = useState<Scan[]>([]);
-  const [images, setImages] = useState<ImageOverview[]>([]);
+  const [artifacts, setArtifacts] = useState<ArtifactSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [pendingDelete, setPendingDelete] = useState<ImageOverview | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ArtifactSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [queuedImageDeletes, setQueuedImageDeletes] = useState<Map<string, string>>(
+  /** Running deletions: job id → the tag it removes. */
+  const [queuedDeletes, setQueuedDeletes] = useState<Map<string, { image: string; tag: string }>>(
     () => new Map()
   );
   const [refreshKey, setRefreshKey] = useState(0);
@@ -158,9 +160,9 @@ function ScopedScans() {
   }
   const { query, status, critical, policy, intelligence, range, date, dateTo, sort } = filters;
   const toast = useToast();
-  const queuedImageNames = useMemo(
-    () => new Set(queuedImageDeletes.values()),
-    [queuedImageDeletes]
+  const queuedArtifactKeys = useMemo(
+    () => new Set(Array.from(queuedDeletes.values(), ({ image, tag }) => artifactKey(image, tag))),
+    [queuedDeletes]
   );
 
   useEffect(() => {
@@ -169,14 +171,14 @@ function ScopedScans() {
       if (!job) return;
 
       const matchingJobIds = new Set<string>();
-      for (const [jobId, imageName] of queuedImageDeletes) {
-        if (jobId === job.id && isScanGroupDeletionJob(job, imageName)) {
+      for (const [jobId, target] of queuedDeletes) {
+        if (jobId === job.id && isScanGroupDeletionJob(job, target.image, target.tag)) {
           matchingJobIds.add(jobId);
         }
       }
       if (matchingJobIds.size === 0) return;
 
-      setQueuedImageDeletes((current) => {
+      setQueuedDeletes((current) => {
         const next = new Map(current);
         matchingJobIds.forEach((jobId) => next.delete(jobId));
         return next;
@@ -186,7 +188,7 @@ function ScopedScans() {
 
     window.addEventListener(BACKGROUND_JOB_FINISHED_EVENT, handleFinished);
     return () => window.removeEventListener(BACKGROUND_JOB_FINISHED_EVENT, handleFinished);
-  }, [queuedImageDeletes]);
+  }, [queuedDeletes]);
 
   const bounds = useMemo(
     () => (date ? getScanDateBounds(date, dateTo) : range ? getRecentActivityBounds(range) : null),
@@ -203,55 +205,47 @@ function ScopedScans() {
   );
   const filterCount = [status, critical, policy, intelligence, range, date].filter(Boolean).length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // One quick filter at a time; combinations are available under "Filters".
+  const noQuickFilter: Partial<ScanFilters> = {
+    status: '',
+    critical: '',
+    policy: '',
+    intelligence: '',
+  };
   const quickFilters: {
     id: string;
     label: string;
     active: boolean;
-    apply: Partial<ScanFilters>;
+    only: Partial<ScanFilters>;
   }[] = [
-    {
-      id: 'all',
-      label: 'All',
-      active: !status && !critical && !policy && !intelligence,
-      apply: { status: '', critical: '', policy: '', intelligence: '' },
-    },
-    {
-      id: 'failed',
-      label: 'Failed',
-      active: status === 'failed',
-      apply: { status: status === 'failed' ? '' : 'failed' },
-    },
+    { id: 'all', label: 'All', active: !status && !critical && !policy && !intelligence, only: {} },
+    { id: 'failed', label: 'Failed', active: status === 'failed', only: { status: 'failed' } },
     {
       id: 'critical',
       label: 'Has critical',
       active: critical === 'yes',
-      apply: { critical: critical === 'yes' ? '' : 'yes' },
+      only: { critical: 'yes' },
     },
     {
       id: 'policy',
       label: 'Policy failed',
       active: policy === 'fail',
-      apply: { policy: policy === 'fail' ? '' : 'fail' },
+      only: { policy: 'fail' },
     },
     {
       id: 'intelligence',
-      label: 'CVE confirmation',
+      label: 'Re-scan recommended',
       active: intelligence === 'confirmation_pending',
-      apply: {
-        intelligence: intelligence === 'confirmation_pending' ? '' : 'confirmation_pending',
-      },
+      only: { intelligence: 'confirmation_pending' },
     },
-    {
-      id: 'running',
-      label: 'Running',
-      active: status === 'running',
-      apply: { status: status === 'running' ? '' : 'running' },
-    },
+    { id: 'running', label: 'Running', active: status === 'running', only: { status: 'running' } },
   ];
 
   const hasActiveScans = history
     ? scans.some((scan) => ['pending', 'queued', 'running'].includes(scan.status))
-    : images.some((image) => ['pending', 'queued', 'running'].includes(image.latest_status));
+    : artifacts.some((artifact) =>
+        ['pending', 'queued', 'running'].includes(artifact.latest_status)
+      );
 
   // Keep the list current: quickly while something is running, slowly otherwise,
   // and straight away when the tab comes back into view.
@@ -335,21 +329,22 @@ function ScopedScans() {
                 setTotal(response.total);
               }
             })
-          : listScanImages(
+          : listScanArtifacts(
               page,
               PAGE_SIZE,
               query || undefined,
               status || undefined,
               critical,
               policy,
+              undefined,
               bounds?.from,
               bounds?.to,
-              sort || undefined,
               intelligence || undefined,
-              { signal: controller.signal }
+              { signal: controller.signal },
+              sort || undefined
             ).then((response) => {
               if (!cancelled) {
-                setImages(response.data ?? []);
+                setArtifacts(response.data ?? []);
                 setTotal(response.total);
               }
             });
@@ -391,16 +386,22 @@ function ScopedScans() {
     if (!pendingDelete) return;
     setDeleting(true);
     try {
-      const result = await deleteScanImageGroup(pendingDelete.image_name);
+      const result = await deleteScanArtifactGroup(
+        pendingDelete.image_name,
+        pendingDelete.image_tag
+      );
       announceBackgroundJobEnqueued(result.job);
-      setQueuedImageDeletes((current) => {
+      setQueuedDeletes((current) => {
         const next = new Map(current);
-        next.set(result.job.id, pendingDelete.image_name);
+        next.set(result.job.id, {
+          image: pendingDelete.image_name,
+          tag: pendingDelete.image_tag,
+        });
         return next;
       });
       setPendingDelete(null);
-      toast.success('Image deletion queued', {
-        description: 'The image and its scan history will be removed in the background.',
+      toast.success('Deletion queued', {
+        description: 'The tag and its scans will be removed in the background.',
         action: { label: 'View progress', onPress: openBackgroundProcessCenter },
       });
     } catch (reason) {
@@ -411,12 +412,12 @@ function ScopedScans() {
   }
 
   const toolbar = (
-    <div className="space-y-3 border-b border-border p-3">
+    <div className="border-b border-border p-3">
       <Disclosure className="w-full">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex flex-wrap items-center gap-2">
           <SearchField
             aria-label="Search images, tags, or labels"
-            className="min-w-0 flex-1"
+            className="w-full min-w-0 sm:w-72"
             value={query}
             onChange={(value) => updateFilters({ query: value })}
             variant="secondary"
@@ -428,7 +429,23 @@ function ScopedScans() {
               <SearchField.ClearButton />
             </SearchField.Group>
           </SearchField>
-          <div className="flex items-center gap-2">
+          <FilterChips
+            label="Quick filters"
+            items={quickFilters.map((filter) => ({
+              id: filter.id,
+              label: filter.label,
+              active: filter.active,
+              onPress: () =>
+                updateFilters(filter.active ? noQuickFilter : { ...noQuickFilter, ...filter.only }),
+            }))}
+            className="gap-0.5"
+          />
+          <div className="ml-auto flex items-center gap-2">
+            {activeFilters && (
+              <Button onPress={clearFilters} variant="ghost">
+                Clear
+              </Button>
+            )}
             {!history && (
               <Select
                 aria-label="Sort images"
@@ -453,7 +470,7 @@ function ScopedScans() {
                   </ListBox>
                 </Select.Popover>
               </Select>
-            )}{' '}
+            )}
             <FilterDisclosureTrigger activeCount={filterCount} label="Filters" />
           </div>
         </div>
@@ -598,7 +615,7 @@ function ScopedScans() {
               variant="secondary"
             >
               <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                CVE intelligence
+                CVE data since scan
               </Label>
               <Select.Trigger>
                 <Select.Value />
@@ -606,8 +623,8 @@ function ScopedScans() {
               </Select.Trigger>
               <Select.Popover>
                 <ListBox>
-                  <ListBox.Item id="__all__">Any CVE intelligence</ListBox.Item>
-                  <ListBox.Item id="confirmation_pending">Confirmation pending</ListBox.Item>
+                  <ListBox.Item id="__all__">Any</ListBox.Item>
+                  <ListBox.Item id="confirmation_pending">Re-scan recommended</ListBox.Item>
                   <ListBox.Item id="changed">Changed</ListBox.Item>
                 </ListBox>
               </Select.Popover>
@@ -615,31 +632,13 @@ function ScopedScans() {
           </Disclosure.Body>
         </Disclosure.Content>
       </Disclosure>
-      <div className="flex flex-wrap items-center justify-between gap-1">
-        <FilterChips
-          label="Quick filters"
-          items={quickFilters.map((filter) => ({
-            id: filter.id,
-            label: filter.label,
-            active: filter.active,
-            onPress: () => updateFilters(filter.apply),
-          }))}
-          className="gap-1 [&_button[aria-pressed=true]]:bg-primary/10 [&_button[aria-pressed=true]]:text-foreground"
-        />
-        {activeFilters && (
-          <Button onPress={clearFilters} size="sm" variant="ghost">
-            Clear filters
-          </Button>
-        )}
-      </div>
     </div>
   );
-  const noun = history ? 'scan' : 'image';
+  const noun = history ? 'scan' : 'tag';
   return (
     <PageContainer>
       <PageTitle
         title="Scans"
-        icon={false}
         status={
           <span className="text-sm text-muted-foreground" aria-live="polite">
             {loading && !total
@@ -647,19 +646,19 @@ function ScopedScans() {
               : `${total.toLocaleString()} ${noun}${total === 1 ? '' : 's'}`}
           </span>
         }
+        description={
+          history
+            ? 'Every scan run, newest first. Select two to compare them.'
+            : 'The latest result of every image tag. Open a row to see its findings.'
+        }
         actions={
-          <>
-            <Button onPress={() => router.push('/scans/compare')} variant="secondary">
-              <GitCompareIcon size={16} />
-              Compare
-            </Button>
-            <Button onPress={() => router.push('/scans/new')}>
-              <PlusSignIcon size={16} />
-              New scan
-            </Button>
-          </>
+          <Button onPress={() => router.push('/scans/compare')} variant="outline">
+            <GitCompareIcon size={16} />
+            Compare
+          </Button>
         }
       />
+      <QuickScan />
       <AlertDialog
         open={Boolean(pendingDelete)}
         dismissible={false}
@@ -669,7 +668,7 @@ function ScopedScans() {
       >
         <AlertDialog.Content tone="destructive" blur>
           <AlertDialog.Title>
-            {deleting ? 'Deleting image scan group…' : 'Delete image scan group?'}
+            {deleting ? 'Deleting tag…' : 'Delete this tag and its scans?'}
           </AlertDialog.Title>
           <div>
             {deleting ? (
@@ -693,9 +692,12 @@ function ScopedScans() {
               </div>
             ) : (
               <AlertDialog.Description>
-                This removes <strong>{pendingDelete?.image_name}</strong>, including all{' '}
-                {pendingDelete?.tag_count ?? 0} tags and {pendingDelete?.scan_count ?? 0} scan runs
-                in this workspace. This cannot be undone.
+                This removes{' '}
+                <strong>
+                  {pendingDelete?.image_name}:{pendingDelete?.image_tag}
+                </strong>{' '}
+                and its {pendingDelete?.scan_count ?? 0} scan runs from this workspace. Other tags
+                of the image stay. This cannot be undone.
               </AlertDialog.Description>
             )}
           </div>
@@ -710,7 +712,7 @@ function ScopedScans() {
                 void confirmDeleteImage();
               }}
             >
-              {deleting ? 'Deleting scan history…' : 'Delete image group'}
+              {deleting ? 'Deleting scan history…' : 'Delete'}
             </AlertDialog.Action>
           </AlertDialog.Footer>
         </AlertDialog.Content>
@@ -738,7 +740,7 @@ function ScopedScans() {
         onValueChange={(value) => {
           setHistory(value === 'history');
           setPage(1);
-          setImages([]);
+          setArtifacts([]);
           setScans([]);
           setTotal(0);
           setLoading(true);
@@ -760,25 +762,18 @@ function ScopedScans() {
             />
           </>
         ) : (
-          <ImageOverviewTable
-            filters={{
-              query,
-              status,
-              critical,
-              policy,
-              intelligence,
-              from: bounds?.from,
-              to: bounds?.to,
-            }}
-            toolbar={toolbar}
-            key={JSON.stringify([page, refreshKey])}
-            hasActiveFilters={activeFilters}
-            revision={pollTick}
-            images={images}
-            loading={loading && images.length === 0}
-            onDeleteImage={setPendingDelete}
-            queuedImageNames={queuedImageNames}
-          />
+          <>
+            {toolbar}
+            <ScanResultsTable
+              key={JSON.stringify([page, refreshKey])}
+              artifacts={artifacts}
+              hasActiveFilters={activeFilters}
+              loading={loading && artifacts.length === 0}
+              onDeleteArtifact={setPendingDelete}
+              queuedArtifactKeys={queuedArtifactKeys}
+              revision={pollTick}
+            />
+          </>
         )}
       </Card>
       {totalPages > 1 ? (

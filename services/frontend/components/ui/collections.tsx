@@ -414,7 +414,7 @@ export const Table = Object.assign(
         <Aria.Column
           className={cn(
             NOVA_TABLEHEAD +
-              ' outline-none data-[focus-visible]:ring-3 data-[focus-visible]:ring-ring/50',
+              ' outline-none first:pl-4 last:pr-4 data-[focus-visible]:ring-3 data-[focus-visible]:ring-ring/50',
             typeof className === 'string' && className
           )}
           {...props}
@@ -441,7 +441,7 @@ export const Table = Object.assign(
       <Aria.Cell
         className={cn(
           NOVA_TABLECELL +
-            ' outline-none data-[focus-visible]:ring-3 data-[focus-visible]:ring-ring/50',
+            ' outline-none first:pl-4 last:pr-4 data-[focus-visible]:ring-3 data-[focus-visible]:ring-ring/50',
           typeof className === 'string' && className
         )}
         {...props}

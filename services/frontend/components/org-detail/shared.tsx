@@ -1,13 +1,7 @@
 import { StatStrip, StatStripItem } from '@/components/ui/stat-strip';
-import {
-  Bar as EvilBar,
-  EvilBarChart,
-  Grid as EvilBarGrid,
-  Tooltip as EvilBarTooltip,
-  XAxis as EvilBarXAxis,
-  YAxis as EvilBarYAxis,
-} from '@/components/evilcharts/charts/bar-chart';
-import { typedChartConfigFromSeries } from '@/components/ui/chart-adapter';
+import { ChartEmpty } from '@/components/ui/chart-parts';
+import { formatTrendDay } from '@/components/ui/particle-trend';
+import { StackedBars } from '@/components/ui/stacked-bars';
 import { OrgPolicy, OrgRiskScore, Scan, TrendPoint } from '@/lib/api';
 import { Chip } from '@/components/ui';
 import { StatusTag } from '@/components/ui/status-dot';
@@ -70,10 +64,18 @@ export function RulePill({ rule }: { rule: OrgPolicy['rules'][number] }) {
   );
 }
 
+const COMPLIANCE_SERIES = [
+  { key: 'pass', label: 'Passed', color: 'var(--success)' },
+  { key: 'fail', label: 'Failed', color: 'var(--destructive)' },
+];
+
 export function TrendChart({ points }: { points: TrendPoint[] }) {
   if (points.length === 0) {
     return (
-      <p className="text-xs text-muted-foreground py-4 text-center">No compliance history yet.</p>
+      <ChartEmpty
+        title="No compliance history yet"
+        description="Results appear here once scans are checked against a policy."
+      />
     );
   }
 
@@ -82,7 +84,6 @@ export function TrendChart({ points }: { points: TrendPoint[] }) {
     date: string;
     pass: number;
     fail: number;
-    shortLabel: string;
   }> = [];
 
   for (let daysAgo = 29; daysAgo >= 0; daysAgo -= 1) {
@@ -97,7 +98,6 @@ export function TrendChart({ points }: { points: TrendPoint[] }) {
       date: dateKey,
       pass: source?.pass ?? 0,
       fail: source?.fail ?? 0,
-      shortLabel: date.toLocaleDateString('en', { month: 'short', day: 'numeric' }),
     });
   }
 
@@ -106,11 +106,6 @@ export function TrendChart({ points }: { points: TrendPoint[] }) {
   const totalEvaluations = totalPass + totalFail;
   const passRate = totalEvaluations > 0 ? Math.round((totalPass / totalEvaluations) * 100) : 0;
   const activeDays = last30Days.filter((point) => point.pass + point.fail > 0).length;
-
-  const config = typedChartConfigFromSeries([
-    { key: 'pass', label: 'Pass', color: 'var(--success)' },
-    { key: 'fail', label: 'Fail', color: 'var(--destructive)' },
-  ] as const);
 
   return (
     <div className="space-y-3">
@@ -121,28 +116,14 @@ export function TrendChart({ points }: { points: TrendPoint[] }) {
         <StatusTag>{activeDays} of 30 days with evaluations</StatusTag>
       </div>
 
-      <div className="h-44 w-full overflow-hidden rounded-xl bg-muted/40 p-2">
-        <EvilBarChart
-          data={last30Days}
-          config={config}
-          stackType="stacked"
-          className="h-full !aspect-auto"
-          barCategoryGap={6}
-        >
-          <EvilBarGrid stroke="var(--border)" vertical={false} />
-          <EvilBarXAxis
-            dataKey="shortLabel"
-            minTickGap={24}
-            tickFormatter={(_, index) =>
-              index % 5 === 0 || index === last30Days.length - 1 ? last30Days[index].shortLabel : ''
-            }
-          />
-          <EvilBarYAxis allowDecimals={false} width={28} />
-          <EvilBarTooltip variant="frosted-glass" roundness="lg" />
-          <EvilBar dataKey="fail" />
-          <EvilBar dataKey="pass" />
-        </EvilBarChart>
-      </div>
+      <StackedBars
+        label="Policy evaluations"
+        data={last30Days}
+        xKey="date"
+        series={COMPLIANCE_SERIES}
+        formatTick={(row) => formatTrendDay(String(row.date))}
+        formatTitle={(row) => formatTrendDay(String(row.date))}
+      />
     </div>
   );
 }
@@ -164,13 +145,13 @@ export function RiskOverviewCard({ riskScore }: { riskScore: OrgRiskScore | null
         label="High"
         value={riskScore.totals.high}
         hint="Findings"
-        tone={riskScore.totals.high > 0 ? 'warning' : undefined}
+        tone={riskScore.totals.high > 0 ? 'high' : undefined}
       />
       <StatStripItem
         label="Medium"
         value={riskScore.totals.medium}
         hint="Findings"
-        tone={riskScore.totals.medium > 0 ? 'warning' : undefined}
+        tone={riskScore.totals.medium > 0 ? 'medium' : undefined}
       />
       <StatStripItem label="Low" value={riskScore.totals.low} hint="Findings" />
       <StatStripItem

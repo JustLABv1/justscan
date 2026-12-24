@@ -6,10 +6,9 @@ import * as React from 'react';
 import { cn } from '@/lib/utils';
 
 /**
- * Cards for collections where each item is a configured thing with its own
- * identity and health (registries, repositories, status pages), rather than a
- * row of comparable values. Use `ResourceList` when people scan many rows by
- * column; use this when there are a handful of items worth a glance each.
+ * One table-like list for configured things (registries, repositories, status
+ * pages, tags). Every item is one row with fixed columns: what it is, its
+ * facts, its state, and its menu. Use `ResourceList` for lists inside a card.
  */
 function ResourceGridRoot({
   className,
@@ -19,7 +18,7 @@ function ResourceGridRoot({
   return (
     <ul
       data-slot="resource-grid"
-      className={cn('grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3', className)}
+      className={cn('@container divide-y divide-border', className)}
       {...props}
     >
       {children}
@@ -28,32 +27,26 @@ function ResourceGridRoot({
 }
 
 export type ResourceCardProps = {
-  /** Leading icon tile, usually a `SurfaceIcon`. */
+  /** Small leading mark: a status dot, a colour swatch, or an icon. */
   media?: React.ReactNode;
   title: React.ReactNode;
   /** Full text for the title tooltip when `title` is not a plain string. */
   titleTooltip?: string;
   /** One muted line under the title, e.g. a URL. */
   description?: React.ReactNode;
-  /** Chips and short facts between the header and the footer. */
+  /** Chips and short facts in the middle column. */
   children?: React.ReactNode;
-  /** A RowActionsMenu or a status tag, pinned to the top-right corner. */
+  /** A RowActionsMenu or buttons, always last. */
   actions?: React.ReactNode;
-  /** The card's bottom strip: configuration on the left, live status on the right. */
+  /** Configuration and live status in the right column. */
   footer?: React.ReactNode;
   href?: string;
   onClick?: () => void;
-  /** Marks a card that needs attention with a coloured ring; the icon and status carry the rest. */
-  tone?: 'default' | 'danger' | 'warning' | 'success';
   className?: string;
 };
 
-const TONE: Record<NonNullable<ResourceCardProps['tone']>, string> = {
-  default: '',
-  danger: 'ring-destructive/30',
-  warning: 'ring-warning/30',
-  success: '',
-};
+const ROW_GRID =
+  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_2.25rem]';
 
 function ResourceCard({
   media,
@@ -65,15 +58,14 @@ function ResourceCard({
   footer,
   href,
   onClick,
-  tone = 'default',
   className,
 }: ResourceCardProps) {
   const tooltip = titleTooltip ?? (typeof title === 'string' ? title : undefined);
   const pressable = Boolean(href || onClick);
-  // The title carries the whole-card hit area (`after:inset-0`), so the card
-  // stays one link or button while the actions above it keep their own target.
+  // The title carries the whole-row hit area (`after:inset-0`), so the row
+  // stays one link or button while the controls above it keep their own target.
   const headingClass =
-    'truncate text-left font-medium text-foreground outline-none after:absolute after:inset-0 after:rounded-xl hover:underline focus-visible:underline';
+    'block max-w-full truncate text-left font-medium text-foreground outline-none after:absolute after:inset-0 hover:underline focus-visible:underline';
 
   const heading = href ? (
     <Link href={href} className={headingClass} title={tooltip}>
@@ -84,7 +76,7 @@ function ResourceCard({
       {title}
     </button>
   ) : (
-    <span className="truncate font-medium text-foreground" title={tooltip}>
+    <span className="block truncate font-medium text-foreground" title={tooltip}>
       {title}
     </span>
   );
@@ -93,38 +85,37 @@ function ResourceCard({
     <li
       data-slot="resource-card"
       className={cn(
-        'relative flex min-w-0 flex-col overflow-hidden rounded-xl bg-card text-sm text-card-foreground ring-1 ring-foreground/10',
-        pressable &&
-          'transition-[box-shadow,background-color] hover:bg-muted/30 hover:ring-foreground/20 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
-        TONE[tone],
+        'relative px-4 py-3 text-sm',
+        ROW_GRID,
+        pressable && 'transition-colors hover:bg-muted/50 has-[:focus-visible]:bg-muted/50',
         className
       )}
     >
-      <div className="flex items-start gap-3 p-4">
+      <div className="flex min-w-0 items-center gap-3">
         {media ? <div className="shrink-0">{media}</div> : null}
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="min-w-0 flex-1">
           {heading}
           {description ? (
-            <div className="truncate text-sm text-muted-foreground">{description}</div>
+            <div className="truncate text-xs text-muted-foreground">{description}</div>
           ) : null}
         </div>
-        {actions ? <div className="relative z-10 -my-1 -me-1 shrink-0">{actions}</div> : null}
       </div>
-      {children ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2 px-4 pb-4">{children}</div>
-      ) : null}
-      {footer ? (
-        <div className="mt-auto flex min-w-0 items-center justify-between gap-3 border-t border-border bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground">
-          {footer}
-        </div>
-      ) : null}
+      <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground empty:hidden @3xl:col-span-1 @3xl:empty:flex">
+        {children}
+      </div>
+      <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden @3xl:col-span-1 @3xl:justify-end @3xl:empty:flex">
+        {footer}
+      </div>
+      <div className="relative z-10 col-start-2 row-start-1 flex justify-end @3xl:col-start-4">
+        {actions}
+      </div>
     </li>
   );
 }
 
 export const ResourceGrid = Object.assign(ResourceGridRoot, { Card: ResourceCard });
 
-/** Placeholder cards in the grid's own shape, so loading does not shift the layout. */
+/** Placeholder rows in the list's own shape, so loading does not shift the layout. */
 export function ResourceGridSkeleton({
   count = 6,
   label,
@@ -139,21 +130,16 @@ export function ResourceGridSkeleton({
       role="status"
       aria-label={label}
       aria-busy
-      className={cn('grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3', className)}
+      className={cn(
+        'divide-y divide-border overflow-hidden rounded-lg border border-border bg-card',
+        className
+      )}
     >
       {Array.from({ length: count }, (_, index) => (
-        <li
-          key={index}
-          className="flex flex-col overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
-        >
-          <div className="flex items-start gap-3 p-4">
-            <span className="size-10 shrink-0 animate-pulse rounded-xl bg-muted" />
-            <span className="flex min-w-0 flex-1 flex-col gap-2 pt-0.5">
-              <span className="h-4 w-1/2 animate-pulse rounded bg-muted" />
-              <span className="h-3 w-3/4 animate-pulse rounded bg-muted" />
-            </span>
-          </div>
-          <div className="mt-auto h-10 border-t border-border bg-muted/30" />
+        <li key={index} className="flex h-15 items-center gap-8 px-4">
+          <span className="h-4 w-1/3 animate-pulse rounded bg-muted" />
+          <span className="h-3 w-1/5 animate-pulse rounded bg-muted" />
+          <span className="ml-auto h-3 w-1/6 animate-pulse rounded bg-muted" />
         </li>
       ))}
     </ul>

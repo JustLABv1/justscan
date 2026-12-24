@@ -3,7 +3,10 @@ import type { Scan } from './scans';
 export interface DashboardStats {
   total_scans: number;
   status_counts: Record<string, number>;
+  /** Findings from the latest finished scan of each image, not all scans. */
   severity_totals: Record<string, number>;
+  /** Images behind `severity_totals`. Missing on servers from before this field. */
+  severity_images?: number;
   attention_scans: Scan[] | null;
   recent_scans: Scan[] | null;
   top_images: { image_name: string; count: number }[] | null;

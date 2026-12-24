@@ -22,14 +22,12 @@ export function MaintenancePageClient({ message }: { message: string }) {
           <Logo size={44} />
         </div>
 
-        <div className="mb-6 rounded-full border border-border bg-card px-3 py-1.5">
-          <StatusTag tone="warning" className="text-sm">
-            Scheduled maintenance
-          </StatusTag>
-        </div>
+        <StatusTag tone="warning" className="mb-6">
+          Maintenance
+        </StatusTag>
 
-        <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl md:text-6xl">
-          JustScan is getting better.
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+          JustScan is down for maintenance
         </h1>
 
         <p className="mt-6 max-w-xl text-base leading-7 text-muted-foreground md:text-lg">

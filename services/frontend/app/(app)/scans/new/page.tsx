@@ -42,7 +42,6 @@ import {
 } from '@/components/ui';
 import {
   ArrowDown01Icon,
-  ArrowLeft01Icon,
   ArrowRight01Icon,
   Cancel01Icon,
   CloudUploadIcon,
@@ -50,10 +49,11 @@ import {
   Globe02Icon,
   LockIcon,
 } from 'hugeicons-react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ChoiceCards } from '@/components/panelui/choice-cards';
-import { useEffect, useRef, useState } from 'react';
+import { matchRegistry } from '@/lib/scan-source';
+import { Suspense, useEffect, useRef, useState } from 'react';
 
 const inputCls = nativeFieldClassName;
 const selectTriggerCls = fieldSelectTriggerClassName;
@@ -104,9 +104,9 @@ function ScanSection({
   title?: string;
 }) {
   return (
-    <Card className="surface-panel rounded-xl p-5">
-      <div className="space-y-4">
-        <div className="space-y-1.5">
+    <div className="p-5">
+      <div className="space-y-5">
+        <div className="space-y-1.5 empty:hidden">
           {title ? <h2 className="text-base font-semibold text-foreground">{title}</h2> : null}
           {description ? (
             <p className="text-sm leading-6 text-muted-foreground dark:text-foreground">
@@ -116,7 +116,7 @@ function ScanSection({
         </div>
         {children}
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -144,13 +144,23 @@ function ScanWizardField({
 }
 
 export default function NewScanPage() {
+  return (
+    <Suspense fallback={null}>
+      <NewScanForm />
+    </Suspense>
+  );
+}
+
+function NewScanForm() {
   const router = useRouter();
+  // The quick scan hands over what was typed; nothing starts without a click here.
+  const requestedImage = useSearchParams().get('image')?.trim() ?? '';
   const toast = useToast();
   const workScope = useWorkScope();
   const scopeKey = workScope.kind === 'org' ? `org:${workScope.orgId}` : 'personal';
 
-  const [imageName, setImageName] = useState('');
-  const [imageTag, setImageTag] = useState('latest');
+  const [imageName, setImageName] = useState(requestedImage);
+  const [imageTag, setImageTag] = useState(requestedImage ? '' : 'latest');
   const [additionalImageDraft, setAdditionalImageDraft] = useState('');
   const [additionalImageEntries, setAdditionalImageEntries] = useState<string[]>([]);
   const [scanSource, setScanSource] = useState<ScanSourceKind | null>(null);
@@ -382,23 +392,12 @@ export default function NewScanPage() {
     selectScanSource(source);
   }
 
-  function registryHost(url: string) {
-    return url
-      .replace(/^[a-z]+:\/\//i, '')
-      .split('/')[0]
-      .toLowerCase();
-  }
-
   function handleImageInput(value: string) {
     setImageName(value);
     setImageTag('');
     if (sourceChosenManually.current || scanSource === 'local_archive') return;
 
-    const first = value.trim().split('/')[0] ?? '';
-    const hasHost = value.includes('/') && (first.includes('.') || first.includes(':'));
-    const match = hasHost
-      ? privateRegistries.find((registry) => registryHost(registry.url) === first.toLowerCase())
-      : undefined;
+    const match = matchRegistry(value, privateRegistries);
     if (match) {
       setScanSource('private_registry');
       setRegistryId(match.id);
@@ -448,7 +447,9 @@ export default function NewScanPage() {
     if (capabilitiesLoading || scanSource !== null) return;
     return deferEffect(() => {
       const first = scanSourceOptions.find((option) => !option.disabled);
-      if (first && !sourceChosenManually.current) selectScanSource(first.source);
+      if (!first || sourceChosenManually.current) return;
+      selectScanSource(first.source);
+      if (requestedImage) handleImageInput(requestedImage);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [capabilitiesLoading, scanSource, registries, capabilities]);
@@ -621,18 +622,8 @@ export default function NewScanPage() {
   return (
     <PageContainer size="default">
       <PageHeader
-        title="New Scan"
-        description="Enter an image and start scanning. The source is detected for you."
-        actions={
-          <Button
-            onPress={() => router.push('/scans')}
-            variant="secondary"
-            className="inline-flex items-center gap-2"
-          >
-            <ArrowLeft01Icon size={15} />
-            Back to Scans
-          </Button>
-        }
+        title="New scan"
+        description="Choose the source, platform, or several images for this scan."
       />
 
       <form onSubmit={handleCreate} className="space-y-4">
@@ -678,7 +669,7 @@ export default function NewScanPage() {
           />
         ) : null}
 
-        <div className="scan-form-reveal">
+        <Card className="gap-0 overflow-hidden py-0">
           <ScanSection
             title={scanSource === 'local_archive' ? 'Archive' : undefined}
             description={
@@ -744,6 +735,7 @@ export default function NewScanPage() {
                 value={scanSource ?? ''}
                 onValueChange={(value) => chooseScanSource(String(value) as ScanSourceKind)}
                 columns={4}
+                className="max-sm:grid-cols-2!"
                 aspect="4 / 1"
               >
                 {scanSourceOptions.map((option) => (
@@ -886,131 +878,131 @@ export default function NewScanPage() {
               </div>
             ) : null}
           </ScanSection>
-        </div>
 
-        {scanSource ? (
-          <Card className="surface-panel overflow-hidden rounded-xl p-0">
-            <Disclosure
-              className="w-full"
-              isExpanded={optionalSettingsExpanded}
-              onExpandedChange={setOptionalSettingsExpanded}
-            >
-              <Disclosure.Heading>
-                <Disclosure.Trigger className="flex w-full items-center justify-between gap-4 px-5 py-3.5 text-left transition-colors hover:bg-surface-secondary/60">
-                  <div className="flex min-w-0 items-baseline gap-2">
-                    <h2 className="text-sm font-medium text-foreground">Advanced</h2>
-                    <p className="truncate text-xs text-muted-foreground">More images, platform</p>
-                  </div>
-                  <Disclosure.Indicator className="shrink-0 text-muted-foreground">
-                    <ArrowDown01Icon size={16} />
-                  </Disclosure.Indicator>
-                </Disclosure.Trigger>
-              </Disclosure.Heading>
-              <Disclosure.Content>
-                <Disclosure.Body className="border-t border-border px-5 py-5">
-                  <div className="space-y-4">
-                    {scanSource !== 'local_archive' ? (
-                      <ScanWizardField
-                        description="One reference per line or comma-separated."
-                        label="Queue more images"
-                        optional
-                      >
-                        <TextArea
-                          aria-label="Additional image references"
-                          className={joinClassNames(inputCls, ' resize-y')}
-                          placeholder={
-                            'ghcr.io/example/api:1.2.3\nregistry.example.com/team/worker:latest'
-                          }
-                          value={additionalImageDraft}
-                          onChange={(e) => setAdditionalImageDraft(e.target.value)}
-                        />
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            className="shrink-0"
-                            onPress={addAdditionalImagesFromDraft}
-                          >
-                            Add{' '}
-                            {pendingAdditionalImages.length > 1
-                              ? `${pendingAdditionalImages.length} refs`
-                              : 'to list'}
-                          </Button>
-                        </div>
-                        {additionalImageEntries.length > 0 ? (
-                          <div className="rounded-xl p-3 border border-border bg-muted/30">
-                            <div className="flex items-center justify-between gap-3">
-                              <p className="text-xs font-medium text-muted-foreground">
-                                Queued image targets
-                              </p>
-                              <span className="rounded-full px-2 py-0.5 text-xs font-medium text-muted-foreground border border-border bg-muted/50">
-                                {additionalImageEntries.length}
-                              </span>
-                            </div>
-                            <div className="mt-3 max-h-40 space-y-2 overflow-y-auto pr-1">
-                              {additionalImageEntries.map((image) => (
-                                <div
-                                  key={image}
-                                  className="flex items-start justify-between gap-3 rounded-xl px-3 py-2 border border-border bg-muted/30"
-                                >
-                                  <span className="min-w-0 break-all font-mono text-xs text-muted-foreground dark:text-foreground">
-                                    {image}
-                                  </span>
-                                  <button
-                                    aria-label={`Remove ${image}`}
-                                    className="btn-icon-subtle size-8 shrink-0 rounded-lg"
-                                    onClick={() => removeAdditionalImageEntry(image)}
-                                    type="button"
-                                  >
-                                    <Cancel01Icon aria-hidden size={14} />
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
+          {scanSource ? (
+            <div className="border-t">
+              <Disclosure
+                className="w-full"
+                isExpanded={optionalSettingsExpanded}
+                onExpandedChange={setOptionalSettingsExpanded}
+              >
+                <Disclosure.Heading>
+                  <Disclosure.Trigger className="flex w-full items-center justify-between gap-4 px-5 py-3.5 text-left transition-colors hover:bg-surface-secondary/60">
+                    <div className="flex min-w-0 items-baseline gap-2">
+                      <h2 className="text-sm font-medium text-foreground">Advanced</h2>
+                      <p className="truncate text-xs text-muted-foreground">
+                        More images, platform
+                      </p>
+                    </div>
+                    <Disclosure.Indicator className="shrink-0 text-muted-foreground">
+                      <ArrowDown01Icon size={16} />
+                    </Disclosure.Indicator>
+                  </Disclosure.Trigger>
+                </Disclosure.Heading>
+                <Disclosure.Content>
+                  <Disclosure.Body className="border-t border-border px-5 py-5">
+                    <div className="space-y-4">
+                      {scanSource !== 'local_archive' ? (
+                        <ScanWizardField
+                          description="One reference per line or comma-separated."
+                          label="Queue more images"
+                          optional
+                        >
+                          <TextArea
+                            aria-label="Additional image references"
+                            className={joinClassNames(inputCls, ' resize-y')}
+                            placeholder={
+                              'ghcr.io/example/api:1.2.3\nregistry.example.com/team/worker:latest'
+                            }
+                            value={additionalImageDraft}
+                            onChange={(e) => setAdditionalImageDraft(e.target.value)}
+                          />
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="shrink-0"
+                              onPress={addAdditionalImagesFromDraft}
+                            >
+                              Add{' '}
+                              {pendingAdditionalImages.length > 1
+                                ? `${pendingAdditionalImages.length} refs`
+                                : 'to list'}
+                            </Button>
                           </div>
-                        ) : null}
+                          {additionalImageEntries.length > 0 ? (
+                            <div className="rounded-xl p-3 border border-border bg-muted/30">
+                              <div className="flex items-center justify-between gap-3">
+                                <p className="text-xs font-medium text-muted-foreground">
+                                  Queued image targets
+                                </p>
+                                <span className="rounded-full px-2 py-0.5 text-xs font-medium text-muted-foreground border border-border bg-muted/50">
+                                  {additionalImageEntries.length}
+                                </span>
+                              </div>
+                              <div className="mt-3 max-h-40 space-y-2 overflow-y-auto pr-1">
+                                {additionalImageEntries.map((image) => (
+                                  <div
+                                    key={image}
+                                    className="flex items-start justify-between gap-3 rounded-xl px-3 py-2 border border-border bg-muted/30"
+                                  >
+                                    <span className="min-w-0 break-all font-mono text-xs text-muted-foreground dark:text-foreground">
+                                      {image}
+                                    </span>
+                                    <button
+                                      aria-label={`Remove ${image}`}
+                                      className="btn-icon-subtle size-8 shrink-0 rounded-lg"
+                                      onClick={() => removeAdditionalImageEntry(image)}
+                                      type="button"
+                                    >
+                                      <Cancel01Icon aria-hidden size={14} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ) : null}
+                        </ScanWizardField>
+                      ) : null}
+
+                      <ScanWizardField label="Platform" optional>
+                        <Select
+                          aria-label="Platform"
+                          value={platform || '__auto__'}
+                          onChange={(value) =>
+                            setPlatform(String(value === '__auto__' ? '' : (value ?? '')))
+                          }
+                          variant="secondary"
+                        >
+                          <Label className="sr-only">Platform</Label>
+                          <Select.Trigger>
+                            <Select.Value />
+                            <Select.Indicator />
+                          </Select.Trigger>
+                          <Select.Popover>
+                            <ListBox>
+                              <ListBox.Item id="__auto__">Auto-detect</ListBox.Item>
+                              <ListBox.Item id="linux/amd64">linux/amd64</ListBox.Item>
+                              <ListBox.Item id="linux/arm64">linux/arm64</ListBox.Item>
+                              <ListBox.Item id="linux/arm/v7">linux/arm/v7</ListBox.Item>
+                              <ListBox.Item id="linux/arm/v6">linux/arm/v6</ListBox.Item>
+                              <ListBox.Item id="linux/386">linux/386</ListBox.Item>
+                              <ListBox.Item id="linux/s390x">linux/s390x</ListBox.Item>
+                              <ListBox.Item id="linux/ppc64le">linux/ppc64le</ListBox.Item>
+                              <ListBox.Item id="windows/amd64">windows/amd64</ListBox.Item>
+                            </ListBox>
+                          </Select.Popover>
+                        </Select>
                       </ScanWizardField>
-                    ) : null}
+                    </div>
+                  </Disclosure.Body>
+                </Disclosure.Content>
+              </Disclosure>
+            </div>
+          ) : null}
 
-                    <ScanWizardField label="Platform" optional>
-                      <Select
-                        aria-label="Platform"
-                        value={platform || '__auto__'}
-                        onChange={(value) =>
-                          setPlatform(String(value === '__auto__' ? '' : (value ?? '')))
-                        }
-                        variant="secondary"
-                      >
-                        <Label className="sr-only">Platform</Label>
-                        <Select.Trigger>
-                          <Select.Value />
-                          <Select.Indicator />
-                        </Select.Trigger>
-                        <Select.Popover>
-                          <ListBox>
-                            <ListBox.Item id="__auto__">Auto-detect</ListBox.Item>
-                            <ListBox.Item id="linux/amd64">linux/amd64</ListBox.Item>
-                            <ListBox.Item id="linux/arm64">linux/arm64</ListBox.Item>
-                            <ListBox.Item id="linux/arm/v7">linux/arm/v7</ListBox.Item>
-                            <ListBox.Item id="linux/arm/v6">linux/arm/v6</ListBox.Item>
-                            <ListBox.Item id="linux/386">linux/386</ListBox.Item>
-                            <ListBox.Item id="linux/s390x">linux/s390x</ListBox.Item>
-                            <ListBox.Item id="linux/ppc64le">linux/ppc64le</ListBox.Item>
-                            <ListBox.Item id="windows/amd64">windows/amd64</ListBox.Item>
-                          </ListBox>
-                        </Select.Popover>
-                      </Select>
-                    </ScanWizardField>
-                  </div>
-                </Disclosure.Body>
-              </Disclosure.Content>
-            </Disclosure>
-          </Card>
-        ) : null}
-
-        <Card className="surface-panel rounded-xl p-4">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3 border-t bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
               {scanSource && targetSummary !== 'No target yet' ? (
                 <>
@@ -1034,7 +1026,7 @@ export default function NewScanPage() {
               ) : (
                 <ArrowRight01Icon size={16} />
               )}
-              {creating ? 'Starting scan…' : 'Start Scan'}
+              {creating ? 'Starting scan…' : 'Start scan'}
             </Button>
           </div>
         </Card>

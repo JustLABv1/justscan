@@ -1,7 +1,7 @@
 'use client';
 import { FilterChips } from '@/components/ui/filter-chips';
-import { StatStrip, StatStripItem } from '@/components/ui/stat-strip';
-import { StatusTag, toneFromChipColor } from '@/components/ui/status-dot';
+import { ScanFacts } from '@/components/scans/scan-facts';
+import { StatusTag } from '@/components/ui/status-dot';
 import { useAIContextBridge } from '@/components/assistant/ai-context-bridge';
 import { useConfirmDialog } from '@/components/confirm-dialog';
 import { FindingReviewPanel } from '@/components/scans/finding-review-panel';
@@ -19,16 +19,15 @@ import {
 } from '@/components/ui/badges';
 import { FormAlert, StatusAlert } from '@/components/ui/form-alert';
 import { FormField } from '@/components/ui/form-field';
-import { fieldSelectTriggerClassName, nativeFieldClassName } from '@/components/ui/form-styles';
+import { fieldSelectTriggerClassName } from '@/components/ui/form-styles';
 import { PageContainer, PageTitle } from '@/components/ui/page-header';
-import { ScanPostureHero } from '@/components/scans/scan-posture-hero';
+import { ScanSummary } from '@/components/scans/scan-summary';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { ScanDetailSkeleton } from '@/components/ui/skeleton';
 import { VulnerabilityDetailsModal } from '@/components/vulnerability-details-modal';
 import {
   INTELLIGENCE_FILTER_OPTIONS,
-  IntelligenceSummaryChip,
   IntelligenceStatusChip,
   type IntelligenceFilter,
 } from '@/components/vulnerability-intelligence-status';
@@ -94,18 +93,20 @@ import { getBlockedPolicyDetails } from '@/lib/blocked-policy';
 import { deferEffect } from '@/lib/defer-effect';
 import { canManageOrg, canMutateOrg } from '@/lib/org-permissions';
 import { fullDate, timeAgo } from '@/lib/time';
-import { humanize, labelFor, shortDigest, VISIBILITY_LABELS } from '@/lib/labels';
+import {
+  humanize,
+  labelFor,
+  shortDigest,
+  VISIBILITY_LABELS,
+  SCAN_PROVIDER_LABELS,
+} from '@/lib/labels';
 import {
   Accordion,
   Alert,
   buttonVariants,
   Button,
-  DatePickerCalendar,
   Card,
   Checkbox,
-  DateField,
-  DatePicker,
-  Disclosure,
   Dropdown,
   Label,
   ListBox,
@@ -119,19 +120,17 @@ import {
   Spinner,
   Table,
   Tabs,
-  TextArea,
   Tooltip,
   useOverlayState,
 } from '@/components/ui';
 import type { CalendarDate } from '@internationalized/date';
 import { parseDate } from '@internationalized/date';
 import {
-  ArrowLeft01Icon,
+  FilterIcon,
   Cancel01Icon,
   Comment01Icon,
   Copy01Icon,
   Delete01Icon,
-  Delete02Icon,
   FileExportIcon,
   GitCompareIcon,
   MoreVerticalIcon,
@@ -139,25 +138,16 @@ import {
   Clock01Icon,
   Share01Icon,
   Shield01Icon,
-  ShieldKeyIcon,
 } from 'hugeicons-react';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import {
-  Fragment,
-  Suspense,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ScanningAnimation, ScanStepTimeline } from '../../../../components/scans/scan-runtime';
 import { isAbortError } from '@/lib/utils';
+import { findings } from '@/components/scans/scan-findings';
 
-const inputCls = nativeFieldClassName;
 const selectTriggerCls = fieldSelectTriggerClassName;
 
-type ScanTab = 'vulns' | 'sbom' | 'details' | 'timeline' | 'compliance';
+type ScanTab = 'vulns' | 'sbom' | 'details' | 'compliance';
 type ActiveVulnerabilitySeverityFilter = VulnerabilityViewSettings['severity'] | 'CRITICAL,HIGH';
 type ActiveVulnerabilityViewSettings = Omit<VulnerabilityViewSettings, 'severity'> & {
   severity: ActiveVulnerabilitySeverityFilter;
@@ -329,7 +319,10 @@ function summarizeVisibleVulnerabilities(vulnerabilities: Vulnerability[]): Vuln
       default:
         break;
     }
-    if ((vulnerability.fixed_version ?? '').trim() !== '') {
+    if (
+      (vulnerability.fixed_version ?? '').trim() !== '' ||
+      vulnerability.current_posture?.state === 'fix_available'
+    ) {
       summary.with_fix += 1;
     }
     if (vulnerabilityHasXrayPolicy(vulnerability)) {
@@ -486,36 +479,26 @@ function FindingRemediation({ vuln }: { vuln: Vulnerability }) {
   return <p className="mt-1.5 text-xs text-muted-foreground">No fix available yet</p>;
 }
 
-const LIMIT = 10;
+const LIMIT = 25;
 
-function isScanTab(value: string | null): value is ScanTab {
-  return (
-    value === 'vulns' ||
-    value === 'sbom' ||
-    value === 'details' ||
-    value === 'timeline' ||
-    value === 'compliance'
-  );
+/** Tabs with something to show: a scan without results only has its details. */
+function availableScanTabs(scan: Scan): ScanTab[] {
+  const hasResults =
+    scan.status === 'completed' ||
+    findings(scan) > 0 ||
+    scan.external_status === 'blocked_by_xray_policy';
+  return hasResults ? ['vulns', 'sbom', 'compliance', 'details'] : ['details'];
 }
+
+const SCAN_TAB_LABELS: Record<ScanTab, string> = {
+  vulns: 'Vulnerabilities',
+  sbom: 'Packages',
+  compliance: 'Compliance',
+  details: 'Details',
+};
 
 function scanImageHref(imageName: string) {
   return `/scans/images/${imageName.split('/').map(encodeURIComponent).join('/')}`;
-}
-
-function ScanOverviewMetric({
-  label,
-  value,
-  icon,
-  tone = 'default',
-  onPress,
-}: {
-  label: string;
-  value: number;
-  icon: ReactNode;
-  tone?: 'default' | 'danger' | 'success';
-  onPress?: () => void;
-}) {
-  return <StatStripItem label={label} value={value} tone={tone} onPress={onPress} />;
 }
 
 export default function ScanDetailPage() {
@@ -579,6 +562,7 @@ function ScanDetailContent() {
   const [allTags, setAllTags] = useState<Tag[]>([]);
   const [tagLoading, setTagLoading] = useState('');
   const [selectedTagToAdd, setSelectedTagToAdd] = useState('');
+  const [reviewFirst, setReviewFirst] = useState(false);
   const [expandedVuln, setExpandedVuln] = useState<string | null>(null);
   const [commentText, setCommentText] = useState('');
   const [commentSaving, setCommentSaving] = useState(false);
@@ -592,7 +576,7 @@ function ScanDetailContent() {
   const [complianceError, setComplianceError] = useState('');
   const [selectedOrgToAssign, setSelectedOrgToAssign] = useState('');
   const [complianceVulnById, setComplianceVulnById] = useState<Record<string, Vulnerability[]>>({});
-  const [complianceVulnLoading, setComplianceVulnLoading] = useState(false);
+
   const [complianceVulnLoaded, setComplianceVulnLoaded] = useState(false);
   const [complianceVulnError, setComplianceVulnError] = useState('');
   const [reScanning, setReScanning] = useState(false);
@@ -716,7 +700,6 @@ function ScanDetailContent() {
   const advancedVulnerabilityFilterCount = [
     cveInput.trim().length > 0 || cveFilter.trim().length > 0,
     minCvss > 0,
-    hasFix,
     hideSuppressed,
     xrayPolicyFirst,
     policyFailedOnly,
@@ -726,6 +709,7 @@ function ScanDetailContent() {
     Boolean(severityFilter) ||
     pkgInput.trim().length > 0 ||
     pkgFilter.trim().length > 0 ||
+    hasFix ||
     advancedVulnerabilityFilterCount > 0;
 
   useEffect(() => {
@@ -854,6 +838,7 @@ function ScanDetailContent() {
       setLoading(true);
       setError('');
       setScan(null);
+      setCompliance([]);
       defaultTabInitializedRef.current = false;
       vulnerabilityViewInitializedRef.current = false;
       setActiveTab('vulns');
@@ -872,7 +857,7 @@ function ScanDetailContent() {
       setFilteredVulnSummaryOverride(null);
       setComplianceVulnById({});
       setComplianceVulnLoaded(false);
-      setComplianceVulnLoading(false);
+
       setComplianceLoading(false);
       setComplianceError('');
       setPolicyImpact(null);
@@ -1017,16 +1002,16 @@ function ScanDetailContent() {
       if (!scan || defaultTabInitializedRef.current) return;
       if (scan.status === 'pending' || scan.status === 'running') return;
 
-      const requestedTab = searchParams.get('tab');
-      if (isScanTab(requestedTab)) {
-        setActiveTab(requestedTab);
-        defaultTabInitializedRef.current = true;
-        return;
-      }
-
+      const tabs = availableScanTabs(scan);
+      const tabParam = searchParams.get('tab');
+      // The timeline used to be its own tab; old links open the details.
+      const requestedTab = tabParam === 'timeline' ? 'details' : tabParam;
+      // The first tab is what people came for: the findings, or why there are none.
+      const nextTab = tabs.find((tab) => tab === requestedTab) ?? tabs[0];
+      setActiveTab(nextTab);
       defaultTabInitializedRef.current = true;
     });
-  }, [blockedPolicyDetails, scan, searchParams]);
+  }, [scan, searchParams]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1076,7 +1061,7 @@ function ScanDetailContent() {
     if (!defaultTabInitializedRef.current) return;
 
     const requestedTab = searchParams.get('tab');
-    const nextTab = activeTab === 'vulns' ? null : activeTab;
+    const nextTab = activeTab === availableScanTabs(scan)[0] ? null : activeTab;
     if (requestedTab === nextTab || (!requestedTab && !nextTab)) return;
 
     const params = new URLSearchParams(searchParams.toString());
@@ -1139,6 +1124,7 @@ function ScanDetailContent() {
     return deferEffect(() => {
       if (!vulnerabilityDetailsModal.isOpen) {
         setSelectedVulnerability(null);
+        setExpandedVuln(null);
       }
     });
   }, [vulnerabilityDetailsModal.isOpen]);
@@ -1146,7 +1132,7 @@ function ScanDetailContent() {
   // Reset suppress form when expanded vuln changes
   useEffect(() => {
     return deferEffect(() => {
-      const v = vulns.find((v) => v.id === expandedVuln);
+      const v = vulns.find((v) => v.id === expandedVuln) ?? selectedVulnerability;
       setSuppressError('');
       if (v?.suppression) {
         setSuppressStatus(v.suppression.status);
@@ -1193,7 +1179,7 @@ function ScanDetailContent() {
     const apiSeverityFilter = severityParts.length > 0 ? severityParts.join(',') : undefined;
     const baseArgs = [
       apiSeverityFilter,
-      pkgFilter || undefined,
+      undefined,
       hasFix || undefined,
       minCvss || undefined,
       sortBy,
@@ -1220,7 +1206,9 @@ function ScanDetailContent() {
         }
       }
     }
+    const search = pkgFilter.trim().toLowerCase();
     const shouldLoadAllPages =
+      Boolean(search) ||
       xrayPolicyFirst ||
       normalizedCveFilter.length > 0 ||
       policyFailedFilterActive ||
@@ -1240,13 +1228,23 @@ function ScanDetailContent() {
 
           for (;;) {
             const res = await listVulnerabilities(id, nextPage, pageSize, ...baseArgs, {
+              search: pkgFilter,
               signal: controller.signal,
             });
             const rows = res.data ?? [];
             total = res.total ?? total;
-            all.push(...rows);
+            // A server from before unified search may ignore q.
+            all.push(
+              ...(search
+                ? rows.filter((v) =>
+                    [v.vuln_id, v.pkg_name, v.title, v.description].some((field) =>
+                      field?.toLowerCase().includes(search)
+                    )
+                  )
+                : rows)
+            );
 
-            if (rows.length === 0 || all.length >= total) {
+            if (rows.length === 0 || nextPage * pageSize >= total) {
               break;
             }
             nextPage += 1;
@@ -1276,7 +1274,10 @@ function ScanDetailContent() {
             total: filteredBySuppression.length,
           };
         })()
-      : listVulnerabilities(id, page, LIMIT, ...baseArgs, { signal: controller.signal });
+      : listVulnerabilities(id, page, LIMIT, ...baseArgs, {
+          search: pkgFilter,
+          signal: controller.signal,
+        });
 
     loadPromise
       .then((res) => {
@@ -1363,11 +1364,11 @@ function ScanDetailContent() {
       getVulnerabilitySummary(
         id,
         severityFilter || undefined,
-        pkgFilter || undefined,
+        undefined,
         hasFix || undefined,
         minCvss || undefined,
         intelligenceFilter === 'all' ? undefined : intelligenceFilter,
-        { signal: controller.signal }
+        { search: pkgFilter, signal: controller.signal }
       )
         .then((summary) => {
           if (
@@ -1419,9 +1420,8 @@ function ScanDetailContent() {
     const cancelDeferred = deferEffect(() => {
       if (activeTab !== 'compliance') return;
       if (!scan || scan.status === 'pending' || scan.status === 'running') return;
-      if (complianceVulnLoaded || complianceVulnLoading) return;
+      if (complianceVulnLoaded || !compliance.some((result) => result.status === 'fail')) return;
 
-      setComplianceVulnLoading(true);
       setComplianceVulnError('');
       (async () => {
         try {
@@ -1463,10 +1463,6 @@ function ScanDetailContent() {
             );
             setComplianceVulnLoaded(true);
           }
-        } finally {
-          if (!cancelled) {
-            setComplianceVulnLoading(false);
-          }
         }
       })();
     });
@@ -1475,7 +1471,7 @@ function ScanDetailContent() {
       cancelled = true;
       cancelDeferred();
     };
-  }, [activeTab, complianceVulnLoaded, complianceVulnLoading, id, scan]);
+  }, [activeTab, complianceVulnLoaded, compliance, id, scan]);
 
   async function saveVulnerabilityViewPreference() {
     if (!viewSettingsReady) return;
@@ -1656,7 +1652,7 @@ function ScanDetailContent() {
       setFilteredVulnSummaryOverride(null);
       setComplianceVulnById({});
       setComplianceVulnLoaded(false);
-      setComplianceVulnLoading(false);
+
       setPage(1);
       await loadComplianceForScan(id).catch(() => {});
       const suffix = result.violation_count === 1 ? 'violation' : 'violations';
@@ -2010,7 +2006,10 @@ function ScanDetailContent() {
     />
   );
 
-  function openVulnerabilityDetails(vulnerability: Vulnerability) {
+  function openVulnerabilityDetails(vulnerability: Vulnerability, review = false) {
+    setReviewFirst(review);
+    setExpandedVuln(vulnerability.id);
+    setCommentText('');
     setSelectedVulnerability(vulnerability);
     vulnerabilityDetailsModal.open();
   }
@@ -2236,16 +2235,20 @@ function ScanDetailContent() {
       })
     );
 
-  const vulnerabilitiesWithFix = vulnSummary?.with_fix ?? 0;
-  const xrayPolicyMatches = vulnSummary?.xray_policy ?? 0;
-  const scanVulnerabilityTotal =
-    (scan.critical_count ?? 0) +
-    (scan.high_count ?? 0) +
-    (scan.medium_count ?? 0) +
-    (scan.low_count ?? 0) +
-    (scan.unknown_count ?? 0);
-  const scanCriticalAndHigh = (scan.critical_count ?? 0) + (scan.high_count ?? 0);
-  const policyBlockerCount = complianceViolationRows.length + xrayPolicyMatches;
+  const scanTabs = availableScanTabs(scan);
+  const scanVulnerabilityTotal = findings(scan);
+  const policyStatus =
+    scan.external_status === 'blocked_by_xray_policy'
+      ? 'Failed'
+      : complianceError
+        ? 'Unavailable'
+        : complianceLoading || policySettling
+          ? 'Evaluating'
+          : compliance.some((result) => result.status === 'fail')
+            ? 'Failed'
+            : compliance.length
+              ? 'Passed'
+              : 'Not evaluated';
   const imageHref = scanImageHref(scan.image_name);
   const scanTimestamp = scan.completed_at ?? scan.started_at ?? scan.created_at;
   const scanTimestampLabel = scan.completed_at
@@ -2259,10 +2262,6 @@ function ScanDetailContent() {
 
   const headerActions = (
     <div className="relative flex flex-wrap items-center justify-end gap-2">
-      <Button onPress={() => router.push('/scans')} variant="outline">
-        <ArrowLeft01Icon size={15} />
-        All scans
-      </Button>
       {isScanInProgress ? (
         <Button
           className="text-destructive hover:text-destructive"
@@ -2366,7 +2365,7 @@ function ScanDetailContent() {
                 <Dropdown.Item id="manage_access" textValue="Manage scan access">
                   <div className="flex items-center gap-2">
                     <Shield01Icon size={15} />
-                    <Label>Manage Access</Label>
+                    <Label>Manage access</Label>
                   </div>
                 </Dropdown.Item>
               ) : null}
@@ -2406,17 +2405,13 @@ function ScanDetailContent() {
           { label: scan.image_name, href: imageHref },
           { label: scan.image_tag },
         ]}
-        icon={<Shield01Icon size={18} />}
         status={
-          isScanInProgress ? undefined : (
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge
-                status={scan.status}
-                currentStep={scan.current_step}
-                externalStatus={scan.external_status}
-              />
-              <IntelligenceSummaryChip compact summary={scan.intelligence_summary} />
-            </div>
+          isScanInProgress || scan.status === 'completed' ? undefined : (
+            <StatusBadge
+              status={scan.status}
+              currentStep={scan.current_step}
+              externalStatus={scan.external_status}
+            />
           )
         }
         title={`${scan.image_name}:${scan.image_tag}`}
@@ -2425,7 +2420,8 @@ function ScanDetailContent() {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
               <span className="inline-flex items-center gap-1.5" title={fullDate(scanTimestamp)}>
                 <Clock01Icon size={15} aria-hidden />
-                {scanTimestampLabel} {timeAgo(scanTimestamp)}
+                {labelFor(SCAN_PROVIDER_LABELS, scan.scan_provider)} · {scanTimestampLabel}{' '}
+                {fullDate(scanTimestamp)}
               </span>
               {scan.image_digest ? (
                 <Button
@@ -2580,55 +2576,13 @@ function ScanDetailContent() {
         </Modal.Backdrop>
       </Modal>
 
-      {scan.status !== 'pending' && scan.status !== 'running' && (
+      {scan.external_status === 'blocked_by_xray_policy' && blockedPolicyDetails && (
         <div className="space-y-2">
           {scan.external_status === 'blocked_by_xray_policy' && blockedPolicyDetails ? (
             <p className="text-xs leading-5 text-warning-foreground">
               {blockedPolicyDetails.summary}
             </p>
           ) : null}
-          {scan.status === 'completed' ? (
-            <ScanPostureHero
-              scan={scan}
-              totalFindings={scanVulnerabilityTotal}
-              fixableFindings={vulnerabilitiesWithFix}
-              policyBlockers={policyBlockerCount}
-              onShowFixable={() => {
-                setActiveTab('vulns');
-                setHasFix(true);
-                setPage(1);
-              }}
-            />
-          ) : null}
-          <StatStrip className="lg:grid-cols-3">
-            <ScanOverviewMetric
-              label="Vulnerabilities"
-              value={scanVulnerabilityTotal}
-              onPress={() => {
-                setActiveTab('vulns');
-                clearVulnerabilityFilters();
-              }}
-              icon={<Shield01Icon size={17} />}
-            />
-            <ScanOverviewMetric
-              label="Critical + high"
-              value={scanCriticalAndHigh}
-              onPress={() => {
-                setActiveTab('vulns');
-                setSeverityFilter(severityFilter === 'CRITICAL,HIGH' ? '' : 'CRITICAL,HIGH');
-                setPage(1);
-              }}
-              icon={<Shield01Icon size={17} />}
-              tone="danger"
-            />
-            <ScanOverviewMetric
-              label="Policy blockers"
-              value={policyBlockerCount}
-              onPress={() => setActiveTab('compliance')}
-              icon={<ShieldKeyIcon size={17} />}
-              tone="danger"
-            />
-          </StatStrip>
         </div>
       )}
 
@@ -2671,7 +2625,7 @@ function ScanDetailContent() {
       )}
 
       {/* Tab bar */}
-      {scan.status !== 'pending' && scan.status !== 'running' && (
+      {scan.status !== 'pending' && scan.status !== 'running' && scanTabs.length > 1 && (
         <Tabs
           className="w-full"
           onSelectionChange={(key) => setActiveTab(String(key) as ScanTab)}
@@ -2680,25 +2634,23 @@ function ScanDetailContent() {
         >
           <Tabs.ListContainer>
             <Tabs.List aria-label="Scan detail tabs">
-              {[
-                { id: 'vulns', label: 'Vulnerabilities', count: vulnTotal },
-                {
-                  id: 'compliance',
-                  label: 'Compliance',
-                  count: complianceViolationRows.length,
-                },
-                { id: 'sbom', label: 'Packages & SBOM' },
-                { id: 'timeline', label: 'Timeline', count: scan.step_logs?.length ?? 0 },
-                { id: 'details', label: 'Details', count: null },
-              ].map((tab) => (
-                <Tabs.Tab key={tab.id} id={tab.id}>
-                  {tab.label}
-                  {tab.count != null ? <Tabs.Badge>{tab.count}</Tabs.Badge> : null}
-                </Tabs.Tab>
-              ))}
+              {scanTabs.map((tab) => {
+                const count =
+                  tab === 'vulns'
+                    ? scanVulnerabilityTotal
+                    : tab === 'compliance'
+                      ? complianceViolationRows.length || null
+                      : null;
+                return (
+                  <Tabs.Tab key={tab} id={tab}>
+                    {SCAN_TAB_LABELS[tab]}
+                    {count !== null ? <Tabs.Badge>{count}</Tabs.Badge> : null}
+                  </Tabs.Tab>
+                );
+              })}
             </Tabs.List>
           </Tabs.ListContainer>
-          {(['vulns', 'compliance', 'sbom', 'timeline', 'details'] as ScanTab[]).map((tab) => (
+          {scanTabs.map((tab) => (
             <Tabs.Panel key={tab} className="hidden" id={tab}>
               {tab}
             </Tabs.Panel>
@@ -2706,18 +2658,31 @@ function ScanDetailContent() {
         </Tabs>
       )}
 
-      {scan.status !== 'pending' && scan.status !== 'running' && activeTab === 'timeline' && (
-        <ScanStepTimeline
-          scanId={scan.id}
-          stepLogs={scan.step_logs}
-          completedAt={scan.completed_at}
-          status={scan.status}
-          externalStatus={scan.external_status}
-          scanProvider={scan.scan_provider}
-          xrayMode={scan.xray_mode}
-          xrayProviderScannedAt={scan.xray_provider_scanned_at}
+      {scanTabs.includes('vulns') && !isScanInProgress && activeTab === 'vulns' && (
+        <ScanSummary
+          key={scan.id}
+          scan={scan}
+          policy={policyStatus}
+          severity={severityFilter}
+          hideStaleNotice={Boolean(policyImpact?.has_impact)}
+          onRescan={
+            canMutateCurrentScan && !reScanning && !rescanDisabledReason
+              ? () => void handleReScan()
+              : undefined
+          }
+          onCompliance={() => setActiveTab('compliance')}
+          onSeverity={(severity) => {
+            setSeverityFilter(severity as VulnerabilityViewSettings['severity']);
+            setPage(1);
+          }}
+          onPackage={(name) => {
+            clearVulnerabilityFilters();
+            setPkgInput(name);
+            setPkgFilter(name);
+          }}
         />
       )}
+
       {scan.status !== 'pending' && scan.status !== 'running' && activeTab === 'sbom' && (
         <SBOMWorkspace
           key={sbomPackageFocus?.requestId ?? 'default'}
@@ -2729,133 +2694,45 @@ function ScanDetailContent() {
         />
       )}
       {scan.status !== 'pending' && scan.status !== 'running' && activeTab === 'vulns' && (
-        <Card className="overflow-hidden gap-0 py-0">
-          <Card.Header className="gap-3 border-b border-border p-3 md:p-4">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <h2 className="text-sm font-medium text-foreground">Findings</h2>
-                  <span className="text-sm text-muted-foreground">
-                    {vulnTotal.toLocaleString()} {vulnTotal === 1 ? 'finding' : 'findings'}
-                  </span>
-                  {policySettling && workScope.kind === 'org' ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <Spinner size="sm" aria-hidden />
-                      Evaluating organization policies…
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {(vulnSummary?.intelligence_changed ?? 0) > 0 ? (
-                  <StatusTag tone="warning">
-                    {vulnSummary?.intelligence_changed} intelligence updates
-                  </StatusTag>
-                ) : null}
-                <Dropdown>
-                  {/* The trigger is the button; nesting a Button inside it would nest <button>s. */}
-                  <Dropdown.Trigger className={buttonVariants({ size: 'sm', variant: 'outline' })}>
-                    Saved view
-                  </Dropdown.Trigger>
-                  <Dropdown.Popover className="min-w-56">
-                    <Dropdown.Menu
-                      onAction={(key) => {
-                        if (key === 'save') void saveVulnerabilityViewPreference();
-                        if (key === 'reset_saved') resetToSavedVulnerabilityView();
-                        if (key === 'reset_default') void resetVulnerabilityViewPreference();
-                      }}
-                    >
-                      <Dropdown.Item
-                        id="save"
-                        isDisabled={
-                          !viewSettingsReady || viewPreferenceSaving || !vulnerabilityViewHasChanges
-                        }
-                        textValue="Save as my default"
-                      >
-                        <Label>
-                          {viewPreferenceSaving && vulnerabilityViewHasChanges
-                            ? 'Saving…'
-                            : 'Save as my default'}
-                        </Label>
-                      </Dropdown.Item>
-                      <Dropdown.Item
-                        id="reset_saved"
-                        isDisabled={
-                          !viewSettingsReady ||
-                          viewPreferenceSaving ||
-                          (!vulnerabilityViewHasChanges && !hasTransientVulnerabilityFilters)
-                        }
-                        textValue="Reset to saved"
-                      >
-                        <Label>Reset to saved</Label>
-                      </Dropdown.Item>
-                      <Dropdown.Item
-                        id="reset_default"
-                        isDisabled={
-                          !viewSettingsReady ||
-                          viewPreferenceSaving ||
-                          !viewPreference?.has_user_override
-                        }
-                        textValue="Reset my default"
-                      >
-                        <Label>Reset my default</Label>
-                      </Dropdown.Item>
-                    </Dropdown.Menu>
-                  </Dropdown.Popover>
-                </Dropdown>
-              </div>
-            </div>
-
+        <Card className="gap-0 overflow-clip py-0">
+          <Card.Header className="gap-2 border-b border-border p-3">
             <div className="space-y-3">
-              <FilterChips
-                label="Filter findings by severity"
-                onSelect={(id) => {
-                  setSeverityFilter(
-                    id === 'all' ? '' : (id as VulnerabilityViewSettings['severity'])
-                  );
-                  setPage(1);
-                }}
-                items={[
-                  { id: 'all', label: 'All', count: scanVulnerabilityTotal },
-                  ...(severityFilter === 'CRITICAL,HIGH'
-                    ? [
-                        {
-                          id: 'CRITICAL,HIGH',
-                          label: 'Critical + high',
-                          count: scanCriticalAndHigh,
-                        },
-                      ]
-                    : []),
-                  { id: 'CRITICAL', label: 'Critical', count: scan.critical_count ?? 0 },
-                  { id: 'HIGH', label: 'High', count: scan.high_count ?? 0 },
-                  { id: 'MEDIUM', label: 'Medium', count: scan.medium_count ?? 0 },
-                  { id: 'LOW', label: 'Low', count: scan.low_count ?? 0 },
-                ].map((option) => ({
-                  ...option,
-                  active: (severityFilter || 'all') === option.id,
-                }))}
-              />
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <SearchField
-                  aria-label="Search packages"
+                  value={pkgInput}
+                  onChange={(value) => setPkgInput(value)}
+                  aria-label="Search CVE, package, or description"
                   name="scan-vuln-search"
                   className="min-w-0 flex-1"
                   variant="primary"
                 >
                   <SearchField.Group>
                     <SearchField.SearchIcon />
-                    <SearchField.Input
-                      placeholder="Search package…"
-                      value={pkgInput}
-                      onChange={(event: any) => setPkgInput(event.target.value)}
-                    />
+                    <SearchField.Input placeholder="Search CVE, package, or description…" />
                     <SearchField.ClearButton />
                   </SearchField.Group>
                 </SearchField>
+                <FilterChips
+                  label="Filter findings by fix"
+                  onSelect={() => {
+                    setHasFix(!hasFix);
+                    setPage(1);
+                  }}
+                  items={[
+                    {
+                      id: 'fix',
+                      label: 'Fix available',
+                      active: hasFix,
+                      count: vulnSummary?.with_fix,
+                      tone: 'success',
+                    },
+                  ]}
+                />
                 <Popover>
                   <Popover.Trigger>
-                    <Button variant="outline">
-                      Filter & sort
+                    <Button size="sm" variant="outline">
+                      <FilterIcon size={14} aria-hidden />
+                      Filters
                       {advancedVulnerabilityFilterCount > 0
                         ? ` (${advancedVulnerabilityFilterCount})`
                         : ''}
@@ -2868,7 +2745,7 @@ function ScanDetailContent() {
                     <Popover.Dialog className="space-y-4 p-4">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <p className="text-sm font-semibold text-foreground">Filter & sort</p>
+                          <p className="text-sm font-semibold text-foreground">Filters and order</p>
                           <p className="mt-1 text-xs text-muted-foreground">
                             Narrow the finding list without losing your place.
                           </p>
@@ -2881,6 +2758,8 @@ function ScanDetailContent() {
                       </div>
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <SearchField
+                          value={cveInput}
+                          onChange={(value) => setCveInput(value)}
                           aria-label="Search CVE identifiers"
                           name="scan-vuln-cve-search"
                           className="min-w-0 w-full"
@@ -2891,11 +2770,7 @@ function ScanDetailContent() {
                           </Label>
                           <SearchField.Group>
                             <SearchField.SearchIcon />
-                            <SearchField.Input
-                              placeholder="Search CVE (e.g. CVE-2026-31789)..."
-                              value={cveInput}
-                              onChange={(event: any) => setCveInput(event.target.value)}
-                            />
+                            <SearchField.Input placeholder="Search CVE (e.g. CVE-2026-31789)..." />
                             <SearchField.ClearButton />
                           </SearchField.Group>
                         </SearchField>
@@ -2955,7 +2830,7 @@ function ScanDetailContent() {
                               <ListBox.Item id="severity">Severity</ListBox.Item>
                               <ListBox.Item id="cvss_score">CVSS</ListBox.Item>
                               <ListBox.Item id="installed_version">Installed</ListBox.Item>
-                              <ListBox.Item id="fixed_version">Fixed In</ListBox.Item>
+                              <ListBox.Item id="fixed_version">Fixed in</ListBox.Item>
                             </ListBox>
                           </Select.Popover>
                         </Select>
@@ -3002,7 +2877,6 @@ function ScanDetailContent() {
                         />
                         <div className="grid min-w-0 grid-cols-1 gap-3 border-t border-border pt-3 sm:col-span-2 sm:grid-cols-2">
                           {[
-                            { label: 'Has fix', selected: hasFix, change: setHasFix },
                             {
                               label: 'Hide acknowledged',
                               selected: hideSuppressed,
@@ -3040,8 +2914,84 @@ function ScanDetailContent() {
                     </Popover.Dialog>
                   </Popover.Content>
                 </Popover>
+                <Dropdown>
+                  {/* The trigger is the button; nesting a Button inside it would nest <button>s. */}
+                  <Dropdown.Trigger className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+                    Saved view
+                  </Dropdown.Trigger>
+                  <Dropdown.Popover className="min-w-56">
+                    <Dropdown.Menu
+                      onAction={(key) => {
+                        if (key === 'save') void saveVulnerabilityViewPreference();
+                        if (key === 'reset_saved') resetToSavedVulnerabilityView();
+                        if (key === 'reset_default') void resetVulnerabilityViewPreference();
+                      }}
+                    >
+                      <Dropdown.Item
+                        id="save"
+                        isDisabled={
+                          !viewSettingsReady || viewPreferenceSaving || !vulnerabilityViewHasChanges
+                        }
+                        textValue="Save as my default"
+                      >
+                        <Label>
+                          {viewPreferenceSaving && vulnerabilityViewHasChanges
+                            ? 'Saving…'
+                            : 'Save as my default'}
+                        </Label>
+                      </Dropdown.Item>
+                      <Dropdown.Item
+                        id="reset_saved"
+                        isDisabled={
+                          !viewSettingsReady ||
+                          viewPreferenceSaving ||
+                          (!vulnerabilityViewHasChanges && !hasTransientVulnerabilityFilters)
+                        }
+                        textValue="Reset to saved"
+                      >
+                        <Label>Reset to saved</Label>
+                      </Dropdown.Item>
+                      <Dropdown.Item
+                        id="reset_default"
+                        isDisabled={
+                          !viewSettingsReady ||
+                          viewPreferenceSaving ||
+                          !viewPreference?.has_user_override
+                        }
+                        textValue="Reset my default"
+                      >
+                        <Label>Reset my default</Label>
+                      </Dropdown.Item>
+                    </Dropdown.Menu>
+                  </Dropdown.Popover>
+                </Dropdown>
               </div>
             </div>
+            {hasActiveVulnerabilityFilters || (policySettling && workScope.kind === 'org') ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                {hasActiveVulnerabilityFilters ? (
+                  <>
+                    <span aria-live="polite">
+                      {vulnTotal.toLocaleString()} of {scanVulnerabilityTotal.toLocaleString()}{' '}
+                      findings
+                    </span>
+                    <button
+                      type="button"
+                      className="cursor-pointer font-medium text-foreground underline-offset-2 hover:underline"
+                      onClick={clearVulnerabilityFilters}
+                    >
+                      Clear filters
+                    </button>
+                  </>
+                ) : null}
+                {policySettling && workScope.kind === 'org' ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Spinner size="sm" aria-hidden />
+                    Evaluating organization policies…
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
           </Card.Header>
 
           {vulnError ? (
@@ -3092,8 +3042,7 @@ function ScanDetailContent() {
                   </div>
                   <Button
                     onPress={() => {
-                      setExpandedVuln(expandedVuln === v.id ? null : v.id);
-                      setCommentText('');
+                      openVulnerabilityDetails(v, true);
                     }}
                     size="sm"
                     variant="tertiary"
@@ -3101,233 +3050,219 @@ function ScanDetailContent() {
                     <Comment01Icon size={15} />
                     Review{v.comments?.length ? ` ${v.comments.length}` : ''}
                   </Button>
-                  {expandedVuln === v.id ? (
-                    <div className="rounded-lg bg-muted/30 p-3">{renderFindingReview(v)}</div>
-                  ) : null}
                 </li>
               ))}
             </ul>
           ) : null}
-          <Table variant="secondary" className="hidden md:block">
-            <Table.ScrollContainer className="rounded-none border-0 [container-type:inline-size]">
-              <Table.Content
-                aria-label="Scan vulnerabilities"
-                aria-busy={vulnLoading}
-                className="table-fixed [&_td]:px-4 [&_th]:px-4 [&_td]:py-3 [&_td]:align-top [&_td]:[overflow-wrap:anywhere]"
-                sortDescriptor={{
-                  column: sortBy,
-                  direction: sortDir === 'asc' ? 'ascending' : 'descending',
-                }}
-                onSortChange={(descriptor) => {
-                  const nextColumn = String(
-                    descriptor.column
-                  ) as VulnerabilityViewSettings['sort_by'];
-                  setSortBy(nextColumn);
-                  setSortDir(descriptor.direction === 'ascending' ? 'asc' : 'desc');
-                  setPage(1);
-                }}
-              >
-                <Table.Header>
+          <div
+            className={
+              vulns.length ? 'hidden max-h-[65vh] overflow-auto md:block' : 'overflow-auto'
+            }
+          >
+            <table
+              aria-label="Scan vulnerabilities"
+              aria-busy={vulnLoading}
+              className="w-full min-w-[720px] table-fixed text-left text-sm"
+            >
+              <thead className="sticky top-0 z-10 border-b bg-card text-xs text-muted-foreground">
+                <tr>
                   {(
                     [
-                      { label: 'Finding', key: 'vuln_id', align: 'left' },
-                      { label: 'Affected package', key: 'pkg_name', align: 'left' },
-                      { label: 'Risk', key: 'severity', align: 'left' },
-                    ] as {
-                      label: string;
-                      key: VulnerabilityViewSettings['sort_by'];
-                      align: 'left' | 'right';
-                    }[]
-                  ).map(({ label, key, align }) => {
-                    const active = sortBy === key;
-                    return (
-                      <Table.Column
-                        key={key}
-                        allowsSorting
-                        isRowHeader={key === 'vuln_id'}
-                        className={`${key === 'vuln_id' ? 'w-[26%]' : key === 'pkg_name' ? 'w-[34%]' : 'w-[14%]'} ${align === 'right' ? 'text-right' : 'text-left'} ${active ? 'text-foreground' : ''}`}
+                      ['severity', 'Severity', '12%'],
+                      ['vuln_id', 'Vulnerability', '26%'],
+                      ['pkg_name', 'Package', '20%'],
+                      ['installed_version', 'Installed', '14%'],
+                      ['fixed_version', 'Fixed in', '14%'],
+                      ['cvss_score', 'CVSS', '8%'],
+                    ] as const
+                  ).map(([field, label, width]) => (
+                    <th
+                      key={field}
+                      style={{ width }}
+                      className="px-3 py-2 font-medium"
+                      aria-sort={
+                        sortBy === field ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+                      }
+                    >
+                      <button
+                        type="button"
+                        className="cursor-pointer whitespace-nowrap hover:text-foreground"
+                        onClick={() => {
+                          setSortBy(field);
+                          setSortDir(sortBy === field && sortDir === 'asc' ? 'desc' : 'asc');
+                          setPage(1);
+                        }}
                       >
-                        {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {label}
-                          </Table.SortableColumnHeader>
-                        )}
-                      </Table.Column>
-                    );
-                  })}
-                  <Table.Column className="w-[26%] text-left">Signals & review</Table.Column>
-                </Table.Header>
-                <Table.Body>
-                  {vulnError && vulns.length === 0 ? null : vulns.length === 0 ? (
-                    <Table.Row key="vuln-state" id="vuln-state">
-                      <Table.Cell colSpan={4}>
-                        {vulnLoading ? (
-                          <div className="py-12 text-center">
-                            <div className="flex justify-center">
-                              <Spinner size="md" />
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="py-12 text-center text-muted-foreground text-sm">
-                            {scan.external_status === 'blocked_by_xray_policy'
-                              ? 'No imported vulnerabilities are available because Xray blocked this artifact before the normal scan summary was produced. See the Policy Violations tab for the matched issues, watches, and policies.'
-                              : 'No vulnerabilities found.'}
-                          </div>
-                        )}
-                      </Table.Cell>
-                    </Table.Row>
-                  ) : (
-                    vulns.map((v) => {
-                      const failedPolicies =
-                        orgPolicyFailuresByVuln[normalizeVulnId(v.vuln_id)] ?? [];
-                      const hasPolicyFailure = failedPolicies.length > 0;
-                      const matchedXrayPolicies = parseXrayWatchPolicyMatches(v);
-                      const xrayWatchCount = xrayWatchNames(v).length;
-                      const hasXrayPolicySignal =
-                        matchedXrayPolicies.length > 0 ||
-                        xrayWatchCount > 0 ||
-                        Boolean(v.xray_is_blocking);
-
-                      return (
-                        <Fragment key={v.id}>
-                          <Table.Row id={v.id} className="hover:bg-muted/50">
-                            <Table.Cell>
-                              {v.vuln_id ? (
-                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                  <Button
-                                    variant="link"
-                                    onPress={() => openVulnerabilityDetails(v)}
-                                    className="h-auto max-w-full justify-start p-0 font-mono text-xs font-medium"
-                                  >
-                                    {v.vuln_id}
-                                  </Button>
-                                  <span
-                                    className="w-full truncate text-xs text-muted-foreground"
-                                    title={v.data_source}
-                                  >
-                                    {v.data_source || 'Unknown source'}
-                                  </span>
-                                  {v.suppression && (
-                                    <StatusTag tone="warning">
-                                      {humanize(v.suppression.status)}
-                                    </StatusTag>
-                                  )}
-                                  {v.suppression && (
-                                    <SuppressionSourceBadge source={v.suppression.source} />
-                                  )}
-                                </div>
-                              ) : (
-                                <span className="text-muted-foreground">-</span>
-                              )}
-                            </Table.Cell>
-                            <Table.Cell>
-                              <Button
-                                aria-label={`Open ${v.pkg_name} in the SBOM`}
-                                className="h-auto w-full min-w-0 flex-col items-start gap-1 whitespace-normal rounded-sm p-0 text-left"
-                                onPress={() => openPackageInSBOM(v)}
-                                variant="ghost"
-                              >
-                                <p
-                                  className="w-full break-words text-sm font-medium text-foreground [overflow-wrap:anywhere]"
-                                  title={v.pkg_name}
-                                >
-                                  {v.pkg_name}
-                                </p>
-                                <p
-                                  className="w-full break-all font-mono text-xs text-muted-foreground"
-                                  title={v.installed_version}
-                                >
-                                  {v.installed_version}
-                                </p>
-                              </Button>
-                              <FindingRemediation vuln={v} />
-                            </Table.Cell>
-                            <Table.Cell>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <SeverityBadge severity={v.severity} />
-                                <span className="text-xs tabular-nums text-muted-foreground">
-                                  {v.cvss_score ? `CVSS ${v.cvss_score.toFixed(1)}` : 'No CVSS'}
-                                </span>
-                              </div>
-                            </Table.Cell>
-                            <Table.Cell className="align-top">
-                              <div className="flex min-w-0 flex-col items-start gap-2">
-                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                  <IntelligenceStatusChip posture={v.current_posture} />
-                                  <FirstSeenBadge firstSeenAt={v.first_seen_at} />
-                                  {hasPolicyFailure ? (
-                                    <Tooltip delay={0}>
-                                      <Tooltip.Trigger className="inline-flex">
-                                        <StatusTag tone="danger">Org policy failed</StatusTag>
-                                      </Tooltip.Trigger>
-                                      <Tooltip.Content placement="top" showArrow>
-                                        <div className="max-w-xs space-y-2 p-0.5">
-                                          {failedPolicies.map((policy) => (
-                                            <div key={policy.name} className="space-y-1">
-                                              <p className="text-xs font-semibold text-foreground">
-                                                {policy.name}
-                                              </p>
-                                              {policy.ruleSummaries.length > 0 ? (
-                                                <div className="space-y-0.5">
-                                                  {policy.ruleSummaries.map((rule) => (
-                                                    <p
-                                                      key={`${policy.name}-${rule}`}
-                                                      className="text-xs text-foreground"
-                                                    >
-                                                      {rule}
-                                                    </p>
-                                                  ))}
-                                                </div>
-                                              ) : null}
-                                            </div>
+                        {label}
+                        {sortBy === field ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''}
+                      </button>
+                    </th>
+                  ))}
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {!vulns.length && !vulnError && (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-muted-foreground">
+                      {vulnLoading
+                        ? 'Loading findings…'
+                        : hasActiveVulnerabilityFilters
+                          ? 'No matching findings.'
+                          : scan.external_status === 'blocked_by_xray_policy'
+                            ? 'Xray blocked this scan before findings were imported.'
+                            : 'No vulnerabilities found.'}
+                    </td>
+                  </tr>
+                )}
+                {vulns.map((v) => {
+                  const failedPolicies = orgPolicyFailuresByVuln[normalizeVulnId(v.vuln_id)] ?? [];
+                  const hasPolicyFailure = failedPolicies.length > 0;
+                  const matchedXrayPolicies = parseXrayWatchPolicyMatches(v);
+                  const xrayWatchCount = xrayWatchNames(v).length;
+                  const hasXrayPolicySignal =
+                    matchedXrayPolicies.length > 0 ||
+                    xrayWatchCount > 0 ||
+                    Boolean(v.xray_is_blocking);
+                  const later =
+                    v.current_posture?.state === 'fix_available'
+                      ? v.current_posture.fixed_versions?.join(', ')
+                      : '';
+                  const fixes = v.fixed_version || later;
+                  return (
+                    <tr
+                      key={v.id}
+                      className="cursor-pointer hover:bg-muted/50 [&_td]:px-3 [&_td]:py-2.5"
+                      onClick={(event) => {
+                        if (!(event.target as Element).closest('button,a,[role=menuitem]'))
+                          openVulnerabilityDetails(v);
+                      }}
+                    >
+                      <td>
+                        <SeverityBadge severity={v.severity} />
+                      </td>
+                      <td>
+                        <button
+                          className="block max-w-full cursor-pointer truncate text-left font-mono text-xs font-medium hover:underline"
+                          onClick={() => openVulnerabilityDetails(v)}
+                        >
+                          {v.vuln_id || 'Unnamed finding'}
+                        </button>
+                        <p
+                          className="truncate text-xs text-muted-foreground"
+                          title={v.title || v.description}
+                        >
+                          {v.title || v.description || v.data_source}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {v.suppression && (
+                            <>
+                              <StatusTag tone="warning">{humanize(v.suppression.status)}</StatusTag>
+                              <SuppressionSourceBadge source={v.suppression.source} />
+                            </>
+                          )}
+                          {/* The "Fixed in" column already says a fix exists. */}
+                          {later ? null : <IntelligenceStatusChip posture={v.current_posture} />}
+                          {hasPolicyFailure ? (
+                            <Tooltip delay={0}>
+                              <Tooltip.Trigger className="inline-flex">
+                                <StatusTag tone="danger">Org policy failed</StatusTag>
+                              </Tooltip.Trigger>
+                              <Tooltip.Content placement="top" showArrow>
+                                <div className="max-w-xs space-y-2 p-0.5">
+                                  {failedPolicies.map((policy) => (
+                                    <div key={policy.name} className="space-y-1">
+                                      <p className="text-xs font-semibold text-foreground">
+                                        {policy.name}
+                                      </p>
+                                      {policy.ruleSummaries.length > 0 ? (
+                                        <div className="space-y-0.5">
+                                          {policy.ruleSummaries.map((rule) => (
+                                            <p
+                                              key={`${policy.name}-${rule}`}
+                                              className="text-xs text-foreground"
+                                            >
+                                              {rule}
+                                            </p>
                                           ))}
                                         </div>
-                                      </Tooltip.Content>
-                                    </Tooltip>
-                                  ) : null}
-                                  {hasXrayPolicySignal ? (
-                                    <Button
-                                      onPress={() => openXrayPolicyDetails(v)}
-                                      size="sm"
-                                      variant="danger-soft"
-                                    >
-                                      Xray {matchedXrayPolicies.length || xrayWatchCount || 1}
-                                    </Button>
-                                  ) : null}
+                                      ) : null}
+                                    </div>
+                                  ))}
                                 </div>
-                                <Button
-                                  className="shrink-0 whitespace-nowrap"
-                                  onPress={() => {
-                                    setExpandedVuln(expandedVuln === v.id ? null : v.id);
-                                    setCommentText('');
-                                  }}
-                                  size="sm"
-                                  variant="tertiary"
-                                >
-                                  <Comment01Icon size={15} />
-                                  Review{v.comments?.length ? ` ${v.comments.length}` : ''}
-                                </Button>
-                              </div>
-                            </Table.Cell>
-                          </Table.Row>
-                          {expandedVuln === v.id && (
-                            <Table.Row id={`${v.id}-expanded`}>
-                              <Table.Cell
-                                colSpan={4}
-                                className="border-t border-border bg-muted/30 p-4"
-                              >
-                                {renderFindingReview(v)}
-                              </Table.Cell>
-                            </Table.Row>
-                          )}
-                        </Fragment>
-                      );
-                    })
-                  )}
-                </Table.Body>
-              </Table.Content>
-            </Table.ScrollContainer>
-          </Table>
+                              </Tooltip.Content>
+                            </Tooltip>
+                          ) : null}
+                          {hasXrayPolicySignal ? (
+                            <Button
+                              onPress={() => openXrayPolicyDetails(v)}
+                              size="sm"
+                              variant="danger-soft"
+                            >
+                              Xray {matchedXrayPolicies.length || xrayWatchCount || 1}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="block max-w-full cursor-pointer truncate text-left hover:underline"
+                          title={v.pkg_name}
+                          onClick={() => openPackageInSBOM(v)}
+                        >
+                          {v.pkg_name}
+                        </button>
+                      </td>
+                      <td
+                        className="truncate font-mono text-xs text-muted-foreground"
+                        title={v.installed_version}
+                      >
+                        {v.installed_version || '—'}
+                      </td>
+                      <td className="truncate font-mono text-xs" title={fixes}>
+                        <span
+                          className={fixes ? 'text-success-foreground' : 'text-muted-foreground'}
+                        >
+                          {fixes || '—'}
+                        </span>
+                        {!v.fixed_version && later ? (
+                          <span
+                            className="block truncate font-sans text-muted-foreground"
+                            title="Published after this scan ran"
+                          >
+                            since scan
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="tabular-nums">
+                        {v.cvss_score ? v.cvss_score.toFixed(1) : '—'}
+                      </td>
+                      <td onClick={(event) => event.stopPropagation()}>
+                        <RowActionsMenu
+                          label={`Actions for ${v.vuln_id} in ${v.pkg_name}`}
+                          items={[
+                            {
+                              id: 'review',
+                              label: `Review${v.comments?.length ? ' (' + v.comments.length + ')' : ''}`,
+                              onAction: () => openVulnerabilityDetails(v, true),
+                            },
+                            {
+                              id: 'package',
+                              label: 'Open in SBOM',
+                              onAction: () => openPackageInSBOM(v),
+                            },
+                          ]}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
           <TablePager
             page={page}
             pageSize={LIMIT}
@@ -3359,7 +3294,10 @@ function ScanDetailContent() {
                 />
               ) : null}
               <div className="flex items-center justify-between">
-                <p className="text-sm font-medium text-foreground">Compliance policies</p>
+                <p className="text-sm font-medium text-foreground">
+                  Compliance policies{' '}
+                  <span className="ml-2 text-muted-foreground">{policyStatus}</span>
+                </p>
                 <Button
                   onPress={handleReEvaluate}
                   isDisabled={complianceLoading || !canMutateCurrentScan}
@@ -3404,7 +3342,7 @@ function ScanDetailContent() {
                   </Select.Trigger>
                   <Select.Popover>
                     <ListBox>
-                      <ListBox.Item id="__none__">Assign organization</ListBox.Item>
+                      <ListBox.Item id="__none__">Choose organization</ListBox.Item>
                       {allOrgs
                         .filter((org) => !compliance.some((c) => c.org_id === org.id))
                         .map((org) => (
@@ -3425,7 +3363,7 @@ function ScanDetailContent() {
                     void handleAssignOrg(orgId);
                   }}
                 >
-                  Add
+                  Assign organization
                 </Button>
               </div>
               {complianceByOrg.length > 0 && (
@@ -3445,49 +3383,43 @@ function ScanDetailContent() {
               )}
             </Card.Content>
 
-            <Table.Responsive>
-              <Table variant="secondary">
-                <Table.ScrollContainer className="rounded-none border-0">
-                  <Table.Content
-                    aria-label="Compliance violations"
-                    className="table-auto [&_td]:px-4 [&_td]:py-3 [&_td]:align-top [&_td]:[overflow-wrap:anywhere] [&_th]:px-4"
-                  >
-                    <Table.Header>
-                      <Table.Column isRowHeader className="w-[200px]">
-                        Policy / organization
-                      </Table.Column>
-                      <Table.Column>Finding / package</Table.Column>
-                      <Table.Column>Violation</Table.Column>
-                      <Table.Column className="w-[180px]">Remediation</Table.Column>
-                      <Table.Column className="w-[90px]">
-                        <span className="sr-only">Actions</span>
-                      </Table.Column>
-                    </Table.Header>
-                    <Table.Body>
-                      {complianceViolationRows.length === 0 ? (
-                        <Table.Row id="compliance-empty">
-                          <Table.Cell colSpan={5}>
-                            <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
-                              <ShieldKeyIcon size={24} className="text-muted-foreground" />
-                              <p className="font-medium">
-                                {complianceLoading
-                                  ? 'Evaluating policies…'
-                                  : complianceError
-                                    ? 'Compliance results unavailable'
-                                    : complianceByOrg.length
-                                      ? 'No violations reported'
-                                      : 'No organization policies assigned'}
-                              </p>
-                              <p className="max-w-md text-sm text-muted-foreground">
-                                {complianceByOrg.length
-                                  ? 'Policy violations appear here with the affected packages and remediation.'
-                                  : 'Assign an organization above to evaluate this scan against its policies.'}
-                              </p>
-                            </div>
-                          </Table.Cell>
-                        </Table.Row>
-                      ) : (
-                        complianceViolationRows.map((row) => (
+            {!complianceViolationRows.length ? (
+              <div className="space-y-2 p-8 text-center">
+                <p className="font-medium">
+                  {policyStatus === 'Not evaluated'
+                    ? 'No policy evaluation recorded'
+                    : policyStatus}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {policyStatus === 'Not evaluated'
+                    ? canMutateCurrentScan
+                      ? 'Assign an organization above to evaluate its policies.'
+                      : 'No policy results are available for this scan.'
+                    : policyStatus === 'Passed'
+                      ? 'All evaluated policies passed.'
+                      : policyStatus === 'Failed'
+                        ? 'A policy blocked this scan. Check the scanner output in Timeline.'
+                        : ''}
+                </p>
+              </div>
+            ) : (
+              <Table.Responsive>
+                <Table variant="secondary">
+                  <Table.ScrollContainer className="rounded-none border-0">
+                    <Table.Content aria-label="Policy violations">
+                      <Table.Header>
+                        <Table.Column isRowHeader className="w-[200px]">
+                          Policy / organization
+                        </Table.Column>
+                        <Table.Column>Finding / package</Table.Column>
+                        <Table.Column>Violation</Table.Column>
+                        <Table.Column className="w-[180px]">Remediation</Table.Column>
+                        <Table.Column className="w-[90px]">
+                          <span className="sr-only">Actions</span>
+                        </Table.Column>
+                      </Table.Header>
+                      <Table.Body>
+                        {complianceViolationRows.map((row) => (
                           <Table.Row key={row.id} id={row.id}>
                             <Table.Cell data-label="Policy / organization">
                               <p className="break-words font-medium">{row.policyName}</p>
@@ -3576,13 +3508,13 @@ function ScanDetailContent() {
                               )}
                             </Table.Cell>
                           </Table.Row>
-                        ))
-                      )}
-                    </Table.Body>
-                  </Table.Content>
-                </Table.ScrollContainer>
-              </Table>
-            </Table.Responsive>
+                        ))}
+                      </Table.Body>
+                    </Table.Content>
+                  </Table.ScrollContainer>
+                </Table>
+              </Table.Responsive>
+            )}
           </Card>
         </div>
       )}
@@ -3590,29 +3522,32 @@ function ScanDetailContent() {
       {/* Details tab */}
       {scan.status !== 'pending' && scan.status !== 'running' && activeTab === 'details' && (
         <div className="space-y-4">
-          <div className="grid items-start gap-4 xl:grid-cols-2">
+          <ScanStepTimeline
+            scanId={scan.id}
+            stepLogs={scan.step_logs}
+            completedAt={scan.completed_at}
+            status={scan.status}
+            externalStatus={scan.external_status}
+            scanProvider={scan.scan_provider}
+            xrayMode={scan.xray_mode}
+            xrayProviderScannedAt={scan.xray_provider_scanned_at}
+          />
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <ScanFacts scan={scan} />
             <Card className="min-w-0 gap-3">
               <Card.Header>
-                <Card.Title className="text-sm font-medium">Scan context</Card.Title>
+                <Card.Title className="text-sm font-medium">Ownership</Card.Title>
               </Card.Header>
               <Card.Content>
                 <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <dt className="text-xs text-muted-foreground">Ownership</dt>
+                    <dt className="text-xs text-muted-foreground">Owner</dt>
                     <dd className="mt-1.5">
                       <OwnershipBadge
                         ownerType={scan.owner_type}
                         ownerOrgId={scan.owner_org_id}
                         orgNamesById={orgNamesById}
                       />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-muted-foreground">Platform</dt>
-                    <dd className="mt-1 text-sm text-foreground">
-                      {scan.architecture
-                        ? `${scan.architecture} · ${scan.os_family} ${scan.os_name}`
-                        : '-'}
                     </dd>
                   </div>
                   <div>
@@ -3652,20 +3587,22 @@ function ScanDetailContent() {
             </Card>
 
             {/* Scanner info */}
-            {(scan.trivy_version ||
+            {(scan.scan_provider ||
+              scan.trivy_version ||
               scan.grype_version ||
               scan.trivy_vuln_db_updated_at ||
               scan.trivy_java_db_updated_at) && (
               <Card className="min-w-0 gap-3">
                 <Card.Header>
-                  <Card.Title className="text-sm font-medium">Scanner evidence</Card.Title>
+                  <Card.Title className="text-sm font-medium">Scanner</Card.Title>
                 </Card.Header>
                 <Card.Content>
                   <dl className="grid grid-cols-1 gap-4">
                     <div>
                       <dt className="text-xs text-muted-foreground">Engine</dt>
                       <dd className="mt-1 text-sm font-medium text-foreground">
-                        Trivy {scan.trivy_version || 'unknown'}
+                        {labelFor(SCAN_PROVIDER_LABELS, scan.scan_provider)}{' '}
+                        {scan.trivy_version || ''}
                         {scan.grype_version ? ` · Grype ${scan.grype_version}` : ''}
                       </dd>
                       <dd className="mt-1 text-xs text-muted-foreground">
@@ -3952,7 +3889,7 @@ function ScanDetailContent() {
             <Modal.Dialog className="surface-modal overflow-hidden">
               <Modal.Header>
                 <Modal.Heading className="text-foreground font-semibold">
-                  Manage Scan Access
+                  Manage scan access
                 </Modal.Heading>
                 <Modal.CloseTrigger className="text-muted-foreground hover:text-foreground dark:hover:text-foreground" />
               </Modal.Header>
@@ -4126,7 +4063,16 @@ function ScanDetailContent() {
       />
 
       <VulnerabilityDetailsModal
-        vulnerability={selectedVulnerability}
+        initialReview={reviewFirst}
+        review={
+          selectedVulnerability &&
+          renderFindingReview(
+            vulns.find((v) => v.id === selectedVulnerability.id) ?? selectedVulnerability
+          )
+        }
+        vulnerability={
+          vulns.find((v) => v.id === selectedVulnerability?.id) ?? selectedVulnerability
+        }
         state={vulnerabilityDetailsModal}
         onClose={() => vulnerabilityDetailsModal.close()}
         loadContextAnalysis={(vulnerability) =>

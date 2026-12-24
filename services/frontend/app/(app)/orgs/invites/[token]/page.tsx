@@ -2,12 +2,13 @@
 
 import { FormAlert } from '@/components/ui/form-alert';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
+import { fullDate } from '@/lib/time';
 import { labelFor, ROLE_LABELS } from '@/lib/labels';
-import { acceptOrgInviteByToken } from '@/lib/api';
+import { acceptOrgInviteByToken, listMyOrgInvites, type OrgInvite } from '@/lib/api';
 import { Button, Card, buttonVariants } from '@/components/ui';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export default function AcceptOrgInvitePage() {
   const { token } = useParams<{ token: string }>();
@@ -19,6 +20,20 @@ export default function AcceptOrgInvitePage() {
     orgName?: string;
     role: string;
   } | null>(null);
+  // Only invites sent to this account's address are listed, so the details are optional.
+  const [invite, setInvite] = useState<OrgInvite | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    listMyOrgInvites()
+      .then((invites) => {
+        if (active) setInvite(invites.find((item) => item.token === token) ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   async function handleAccept() {
     setLoading(true);
@@ -36,12 +51,12 @@ export default function AcceptOrgInvitePage() {
   return (
     <PageContainer size="narrow">
       <PageHeader
-        title="Organization invite"
-        description="Accept this invite to join the organization in your signed-in account."
+        title={invite?.org_name ? `Join ${invite.org_name}` : 'Organization invite'}
+        description="Members share scans, policies and registries."
         breadcrumbs={[{ label: 'Organizations', href: '/orgs' }, { label: 'Invite' }]}
       />
 
-      {error ? <FormAlert title="Invite acceptance failed" description={error} /> : null}
+      {error ? <FormAlert title="The invite could not be accepted" description={error} /> : null}
 
       <Card>
         <Card.Content className="space-y-4">
@@ -63,8 +78,9 @@ export default function AcceptOrgInvitePage() {
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                This action will attach the invite to the currently signed-in user. You can also
-                review pending invites from the Organizations page.
+                {invite
+                  ? `${invite.invited_by_username || 'A member'} invited you to join as ${labelFor(ROLE_LABELS, invite.role).toLowerCase()}. The invite expires ${fullDate(invite.expires_at)}.`
+                  : 'You will join with the account you are signed in to.'}
               </p>
               <div className="flex gap-3">
                 <Button

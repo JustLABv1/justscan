@@ -8,6 +8,8 @@ export type FindingsLevel = 'critical' | 'high' | 'medium' | 'low' | 'unknown';
 
 type Dot = {
   level: number;
+  /** Position within its level. */
+  index: number;
   /** Direction on the unit sphere and distance from the centre. */
   x: number;
   y: number;
@@ -27,6 +29,11 @@ const SHELLS: { level: FindingsLevel; token: string; from: number; to: number; s
   { level: 'low', token: '--severity-low', from: 0.9, to: 1, size: 1.2 },
   { level: 'unknown', token: '--muted-foreground', from: 1.1, to: 1.16, size: 1 },
 ];
+/** Index of the shell for `rest`: dots without a finding, around everything else. */
+const REST = SHELLS.length;
+const REST_SHELL = { from: 0.94, to: 1.04, size: 1.15 };
+/** Up to this many findings, each one glows, so it stands out from the rest. */
+const GLOW_LIMIT = 60;
 const MAX_DOTS = 2400;
 const CLEAN_DOTS = 420;
 const TURN = Math.PI * 2;
@@ -35,16 +42,17 @@ const TILT = 0.38;
 const COS_TILT = Math.cos(TILT);
 const SIN_TILT = Math.sin(TILT);
 /** Trail length per shell, as an angle; outer shells cover more way per degree. */
-const TRAIL = [0.5, 0.42, 0.3, 0.22, 0.14];
+const TRAIL = [0.5, 0.42, 0.3, 0.22, 0.14, 0.16];
 
+/** `counts` follow the shells, with the rest at the end. */
 function buildDots(counts: number[]): Dot[] {
   const total = counts.reduce((sum, count) => sum + count, 0);
   const scale = total > MAX_DOTS ? MAX_DOTS / total : 1;
   // Without findings a calm outer shell remains.
-  const shown = total === 0 ? [0, 0, 0, CLEAN_DOTS, 0] : counts;
+  const shown = total === 0 ? [0, 0, 0, CLEAN_DOTS] : counts;
   return shown.flatMap((count, level) => {
     const amount = count === 0 ? 0 : Math.max(1, Math.round(count * (total === 0 ? 1 : scale)));
-    const { from, to } = SHELLS[level];
+    const { from, to } = SHELLS[level] ?? REST_SHELL;
     return Array.from({ length: amount }, (_, index) => {
       // Evenly spread over the sphere, so a shell looks full with few dots, too.
       const y = 1 - (2 * (index + 0.5)) / amount;
@@ -52,6 +60,7 @@ function buildDots(counts: number[]): Dot[] {
       const angle = index * GOLDEN_ANGLE + level;
       return {
         level,
+        index,
         x: Math.cos(angle) * ring,
         y,
         z: Math.sin(angle) * ring,
@@ -68,26 +77,35 @@ function buildDots(counts: number[]): Dot[] {
  * Every finding as one dot (above 2,400 in proportion), sorted into shells by
  * severity. Decorative: the numbers are written next to it. Rests off screen
  * and in hidden tabs, and stands still when reduced motion is requested.
+ *
+ * With `rest` the picture shows a whole, such as the packages of an image: the
+ * dots without a finding form a pale shell around the ones that have one.
  */
 export function FindingsGlobe({
   counts,
+  rest = 0,
   highlight,
+  pinned,
   className,
 }: {
   counts: Record<FindingsLevel, number>;
   /** Brings one severity forward and dims the others. */
   highlight?: FindingsLevel | null;
+  /** How many more dots there are without a finding. */
+  rest?: number;
+  /** Brings a single dot forward: the one at `index` of its level. */
+  pinned?: { level: FindingsLevel; index: number } | null;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const highlightRef = useRef(highlight);
+  const focusRef = useRef({ highlight, pinned });
   const refreshRef = useRef<(() => void) | null>(null);
-  const key = SHELLS.map((shell) => counts[shell.level]).join(',');
+  const key = [...SHELLS.map((shell) => counts[shell.level]), rest].join(',');
 
   useEffect(() => {
-    highlightRef.current = highlight;
+    focusRef.current = { highlight, pinned };
     refreshRef.current?.();
-  }, [highlight]);
+  }, [highlight, pinned]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -95,11 +113,13 @@ export function FindingsGlobe({
     if (!canvas || !context) return undefined;
 
     const amounts = key.split(',').map(Number);
-    const clean = amounts.every((amount) => amount === 0);
+    const found = amounts.slice(0, REST).reduce((sum, amount) => sum + amount, 0);
+    const clean = found === 0;
+    const spotlight = amounts[REST] > 0 && found <= GLOW_LIMIT;
     const dots = buildDots(amounts);
     const sizeBoost = Math.min(1.9, Math.max(1, Math.sqrt(700 / Math.max(1, dots.length))));
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const strength = SHELLS.map(() => 1);
+    const strength = [...SHELLS, REST_SHELL].map(() => 1);
     let colors: string[] = [];
     let sprites: HTMLCanvasElement[] = [];
     let width = 0;
@@ -127,32 +147,47 @@ export function FindingsGlobe({
     const draw = (still: boolean, step: number) => {
       const scale = Math.min(width * 0.44, height * 0.4);
       lean += (pointer * 0.7 - lean) * (still ? 1 : 0.05 * step);
-      SHELLS.forEach((shell, index) => {
-        const wanted = !highlightRef.current || highlightRef.current === shell.level ? 1 : 0.14;
+      const focus = focusRef.current;
+      strength.forEach((_, index) => {
+        const level = SHELLS[index]?.level;
+        const dimmed = focus.pinned || (focus.highlight && focus.highlight !== level);
+        const wanted = dimmed ? 0.14 : 1;
         strength[index] += (wanted - strength[index]) * (still ? 1 : 0.12 * step);
       });
       // Inner shells turn faster than outer ones.
-      const turns = SHELLS.map((_, index) => time * (0.3 - index * 0.05) + lean);
+      const turns = strength.map((_, index) => time * (0.3 - index * 0.05) + lean);
       context.clearRect(0, 0, width, height);
       for (const dot of dots) {
         if (still) dot.arrived = 1;
         else dot.arrived += (1 - dot.arrived) * (1 - (1 - dot.pace) ** step);
-        const shell = SHELLS[dot.level];
+        const shell = SHELLS[dot.level] ?? REST_SHELL;
+        const isPinned =
+          focus.pinned?.index === dot.index && focus.pinned.level === SHELLS[dot.level]?.level;
+        const glows = !clean && (dot.level === 0 || isPinned || (spotlight && dot.level < REST));
         const breath = still ? 0 : Math.sin(time * 1.1 + dot.phase) * 0.012;
         const radius = (dot.radius + breath) * (1 + (1 - dot.arrived) * 1.5);
         const turn = turns[dot.level] + (1 - dot.arrived) * 1.8;
         const { left, top, near, depth } = project(dot, turn, radius, scale);
         const front = 0.5 - depth * 0.5;
         const alpha =
-          (dot.level === 0 ? 0.8 + front * 0.2 : 0.34 + front * 0.66) *
+          (glows
+            ? 0.8 + front * 0.2
+            : dot.level === REST && !clean
+              ? 0.12 + front * 0.4
+              : 0.34 + front * 0.66) *
           dot.arrived *
-          strength[dot.level];
-        const size = shell.size * sizeBoost * near ** 1.4 * (scale > 130 ? 1.12 : 0.82);
-        if (dot.level === 0 && !clean) {
+          (isPinned ? 1 : strength[dot.level]);
+        const size =
+          shell.size *
+          (dot.level < REST && spotlight ? 2 : sizeBoost) *
+          (isPinned ? 1.5 : 1) *
+          near ** 1.4 *
+          (scale > 130 ? 1.12 : 0.82);
+        if (glows) {
           const pulse = still ? 0.8 : 0.65 + 0.35 * Math.sin(time * 1.8 + dot.phase);
-          const glow = size * 11;
+          const glow = size * (spotlight ? 8 : 11);
           context.globalAlpha = alpha * pulse * 0.7;
-          context.drawImage(sprites[0], left - glow / 2, top - glow / 2, glow, glow);
+          context.drawImage(sprites[dot.level], left - glow / 2, top - glow / 2, glow, glow);
         }
         // A short trail along the orbit makes the shells readable.
         const tail = project(dot, turn - TRAIL[dot.level], radius, scale);
@@ -196,10 +231,11 @@ export function FindingsGlobe({
     };
     const readColors = () => {
       const style = getComputedStyle(canvas);
-      colors = SHELLS.map((shell) =>
-        clean ? style.color : style.getPropertyValue(shell.token).trim() || style.color
+      const token = (name: string) => style.getPropertyValue(name).trim() || style.color;
+      colors = [...SHELLS.map((shell) => shell.token), '--muted-foreground'].map((name) =>
+        clean ? style.color : token(name)
       );
-      sprites = colors.slice(0, 1).map((color) => {
+      sprites = colors.slice(0, REST).map((color) => {
         const sprite = document.createElement('canvas');
         sprite.width = 48;
         sprite.height = 48;

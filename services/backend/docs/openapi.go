@@ -255,7 +255,7 @@ func addRegisteredRoutes(paths map[string]any, routes []gin.RouteInfo) {
 		if methodKey == "get" && (normalizedPath == "/scans/{id}/vulnerabilities" || normalizedPath == "/scans/{id}/vulnerabilities/summary") {
 			parameters = append(parameters, map[string]any{"name": "q", "in": "query", "description": "Case-insensitive search across vulnerability ID, package, title and description.", "schema": map[string]any{"type": "string"}})
 			if strings.HasSuffix(normalizedPath, "/summary") {
-				parameters = append(parameters, map[string]any{"name": "include_packages", "in": "query", "description": "Include up to five top_packages ordered by critical, high and total finding counts.", "schema": map[string]any{"type": "boolean"}})
+				parameters = append(parameters, map[string]any{"name": "include_packages", "in": "query", "description": "Include up to five top_packages ordered by critical, high and total finding counts, and packages: the number of packages in the SBOM and how many are affected, by their worst severity. packages is missing when the scan has no SBOM.", "schema": map[string]any{"type": "boolean"}})
 			}
 		}
 		if len(parameters) > 0 {

@@ -1,7 +1,7 @@
 'use client';
 
 import { DashboardPanel } from '@/components/dashboard/dashboard-panel';
-import { FindingsGlobe, type FindingsLevel } from '@/components/dashboard/findings-globe';
+import { FindingsGlobe, type FindingsLevel } from '@/components/ui/findings-globe';
 import { RollingNumber } from '@/components/panelui/rolling-number';
 import { pluralize } from '@/lib/labels';
 import { cn } from '@/lib/utils';

@@ -281,8 +281,20 @@ export interface VulnerabilityContextAnalysis {
 }
 
 export interface VulnerabilitySummary {
+  /** Packages by their worst finding; missing without an SBOM and on older servers. */
+  packages?: {
+    /** Includes the packages without findings. */
+    total: number;
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+    unknown: number;
+  };
   top_packages?: {
     name: string;
+    /** Worst severity in the package. Missing on servers from before this field. */
+    severity?: string;
     critical: number;
     high: number;
     total: number;

@@ -69,6 +69,10 @@ variant to `app/globals.css`. Remove that block again: the chart tokens live in
 `ScanHologram` (`components/scans/`) is the particle picture of a pending or running scan. Each
 pipeline stage maps to a shape in `scan-live-view.tsx`; add new stages there.
 
+`FindingsGlobe` shows findings as dots, the worst at the center: one dot per finding on the
+dashboard, one per package on a scan (`rest` adds the packages without findings). It is
+decorative, so write the numbers next to it, and leave it out when there are only a few dots.
+
 `ParticleField` draws drifting particles behind a hero. It is
 decorative, takes its color from `currentColor`, pauses off screen, and stands still with
 reduced motion. Keep it away from tables and forms.

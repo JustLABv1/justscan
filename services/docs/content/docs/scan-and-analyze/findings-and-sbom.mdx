@@ -7,7 +7,7 @@ Open a scan to review vulnerability severity, package and fixed-version data, sc
 
 From a completed scan you can export evidence, download available SBOM data, compare scans, add comments or manual findings, rescan an image, and share a result or grant an organization access.
 
-A completed scan opens on **Vulnerabilities**. The summary shows the number of findings, how many have a fix, the policy result, and what changed since the previous scan of the tag. Select a severity to filter the table, and select it again to clear the filter. Select one of the **Most affected packages** to see its findings.
+A completed scan opens on **Vulnerabilities**. The summary shows the number of findings, how many packages they are in, how many have a fix, the policy result, and what changed since the previous scan of the tag. Select a severity to filter the table, and select it again to clear the filter. Select one of the **Most affected packages** to see its findings. On wider screens, a sphere shows every package in the image as a dot; affected packages are colored by their worst finding, and pointing at a severity or package brings its dots forward. Without an SBOM, the dots stand for findings instead, and the sphere is left out when there are only a few.
 
 Above the table, **Fix available** shows findings with a fix, including fixes published after the scan. Use **Filters** for CVE, intelligence, CVSS, and policy filters; **Saved view** manages your default view. Select a CVE to open its evidence. If vulnerability data changed after the scan, a notice recommends a re-scan.
 

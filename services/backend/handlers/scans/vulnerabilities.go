@@ -1,6 +1,7 @@
 package scans
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -25,24 +26,83 @@ type VulnerabilityResponse struct {
 }
 
 type packageRisk struct {
-	Name     string `json:"name"`
+	Name string `json:"name"`
+	// Severity is the worst severity among the package's findings.
+	Severity string `json:"severity"`
 	Critical int    `json:"critical"`
 	High     int    `json:"high"`
 	Total    int    `json:"total"`
 	WithFix  int    `json:"with_fix"`
 }
 
+// packagePosture counts every package once, by the worst severity found in it.
+// Total also includes the packages without findings.
+type packagePosture struct {
+	Total    int64 `json:"total"`
+	Critical int64 `json:"critical"`
+	High     int64 `json:"high"`
+	Medium   int64 `json:"medium"`
+	Low      int64 `json:"low"`
+	Unknown  int64 `json:"unknown"`
+}
+
+func (p packagePosture) affected() int64 {
+	return p.Critical + p.High + p.Medium + p.Low + p.Unknown
+}
+
+// severityRankExpr orders severities so that MAX picks the worst one.
+const severityRankExpr = "CASE v.severity WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0 END"
+
+// loadPackagePosture returns nil when the scan has no SBOM. findings selects
+// the vulnerabilities (alias v) to rate the packages by.
+func loadPackagePosture(ctx context.Context, db *bun.DB, scanID uuid.UUID, findings *bun.SelectQuery) (*packagePosture, error) {
+	total, err := packageCountQuery(db, scanID).Count(ctx)
+	if err != nil || total == 0 {
+		return nil, err
+	}
+	posture := &packagePosture{}
+	if err := packagePostureQuery(db, findings).Scan(ctx, posture); err != nil {
+		return nil, err
+	}
+	// Scanners may report findings for packages the SBOM does not list.
+	posture.Total = max(total, posture.affected())
+	return posture, nil
+}
+
+func packageCountQuery(db *bun.DB, scanID uuid.UUID) *bun.SelectQuery {
+	names := db.NewSelect().
+		TableExpr("sbom_components AS c").
+		ColumnExpr("DISTINCT c.name").
+		Where("c.scan_id = ?", scanID).
+		Where("NOT c.is_root").
+		Where("c.type = 'library'")
+	return db.NewSelect().TableExpr("(?) AS packages", names)
+}
+
+func packagePostureQuery(db *bun.DB, findings *bun.SelectQuery) *bun.SelectQuery {
+	ranked := findings.ColumnExpr("MAX(" + severityRankExpr + ") AS rank").GroupExpr("v.pkg_name")
+	return db.NewSelect().
+		TableExpr("(?) AS affected", ranked).
+		ColumnExpr("COUNT(*) FILTER (WHERE rank = 4) AS critical").
+		ColumnExpr("COUNT(*) FILTER (WHERE rank = 3) AS high").
+		ColumnExpr("COUNT(*) FILTER (WHERE rank = 2) AS medium").
+		ColumnExpr("COUNT(*) FILTER (WHERE rank = 1) AS low").
+		ColumnExpr("COUNT(*) FILTER (WHERE rank = 0) AS unknown")
+}
+
 type VulnerabilitySummary struct {
-	TopPackages         []packageRisk `bun:"-" json:"top_packages,omitempty"`
-	Critical            int           `json:"critical"`
-	High                int           `json:"high"`
-	Medium              int           `json:"medium"`
-	Low                 int           `json:"low"`
-	WithFix             int           `json:"with_fix"`
-	XrayPolicy          int           `json:"xray_policy"`
-	IntelligenceChanged int           `json:"intelligence_changed"`
-	IntelligenceRescan  int           `json:"intelligence_needs_rescan"`
-	IntelligenceFix     int           `json:"intelligence_fix_available"`
+	TopPackages []packageRisk `bun:"-" json:"top_packages,omitempty"`
+	// Packages is missing when the scan has no SBOM.
+	Packages            *packagePosture `bun:"-" json:"packages,omitempty"`
+	Critical            int             `json:"critical"`
+	High                int             `json:"high"`
+	Medium              int             `json:"medium"`
+	Low                 int             `json:"low"`
+	WithFix             int             `json:"with_fix"`
+	XrayPolicy          int             `json:"xray_policy"`
+	IntelligenceChanged int             `json:"intelligence_changed"`
+	IntelligenceRescan  int             `json:"intelligence_needs_rescan"`
+	IntelligenceFix     int             `json:"intelligence_fix_available"`
 }
 
 func applyVulnerabilityFilters(c *gin.Context, q *bun.SelectQuery) *bun.SelectQuery {
@@ -333,12 +393,18 @@ func GetVulnerabilitySummary(db *bun.DB) gin.HandlerFunc {
 			packages := db.NewSelect().TableExpr("vulnerabilities AS v").Where("v.scan_id = ?", scanID)
 			err := applyVulnerabilityFilters(c, packages).
 				ColumnExpr("v.pkg_name AS name, COUNT(*) AS total").
+				ColumnExpr("(ARRAY['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'])[MAX("+severityRankExpr+") + 1] AS severity").
 				ColumnExpr("COUNT(*) FILTER (WHERE v.severity = 'CRITICAL') AS critical").
 				ColumnExpr("COUNT(*) FILTER (WHERE v.severity = 'HIGH') AS high").
 				ColumnExpr("COUNT(*) FILTER (WHERE "+fixAvailable+") AS with_fix", fixAvailableArgs...).
 				GroupExpr("v.pkg_name").OrderExpr("critical DESC, high DESC, total DESC, name ASC").Limit(5).
 				Scan(c.Request.Context(), &summary.TopPackages)
 			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to summarize packages"})
+				return
+			}
+			findings := applyVulnerabilityFilters(c, db.NewSelect().TableExpr("vulnerabilities AS v").Where("v.scan_id = ?", scanID))
+			if summary.Packages, err = loadPackagePosture(c.Request.Context(), db, scanID, findings); err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to summarize packages"})
 				return
 			}

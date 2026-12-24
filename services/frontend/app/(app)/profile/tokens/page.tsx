@@ -330,8 +330,8 @@ export default function TokensPage() {
       ) : (
         <>
           <Card>
-            <Card.Header className="flex-row flex-wrap items-start justify-between gap-3">
-              <div>
+            <Card.Header className="flex flex-row items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
                 <Card.Title>Tokens</Card.Title>
                 <Card.Description>
                   Personal API tokens and JustScan CLI sessions. Revoke a CLI session here if a

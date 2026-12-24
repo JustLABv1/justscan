@@ -1,12 +1,12 @@
 # Rebuild the pinned scanner release with patched transitive dependencies.
-FROM golang:1.27.4-bookworm AS trivy-bin
+FROM golang:1.27.5-bookworm AS trivy-bin
 ARG TRIVY_VERSION=v0.76.1
 RUN go mod download github.com/aquasecurity/trivy@${TRIVY_VERSION} \
     && cp -a /go/pkg/mod/github.com/aquasecurity/trivy@${TRIVY_VERSION} /src \
     && chmod -R u+w /src
 WORKDIR /src
 RUN go get github.com/go-jose/go-jose/v4@v4.1.6 oras.land/oras-go/v2@v2.6.4 \
-    github.com/containerd/containerd/v2@v2.4.2 golang.org/x/net@v0.62.0 \
+    github.com/containerd/containerd/v2@v2.4.2 golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2 \
     && CGO_ENABLED=0 go build -trimpath \
     -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=${TRIVY_VERSION#v}" \
     -o /usr/local/bin/trivy ./cmd/trivy
@@ -48,7 +48,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm run build
 
 # Stage 3: Build the backend
-FROM golang:1.27.4-bookworm AS backend-builder
+FROM golang:1.27.5-bookworm AS backend-builder
 WORKDIR /app/backend
 COPY services/backend/go.mod services/backend/go.sum ./
 RUN go mod download
@@ -70,10 +70,14 @@ COPY --from=frontend-builder /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 
 # Require the fixed curl release for CVE-2026-92392 (pulled in by Git).
+# Require fixed BusyBox packages for CVE-2026-124747.
 # Temporarily allow the fixed OpenSSL libraries from Alpine 3.22.
 # Remove the repository exception once Alpine 3.24 ships 3.5.9-r2 or newer.
 RUN apk add --upgrade --no-cache \
     --repository "@openssl-fix https://dl-cdn.alpinelinux.org/alpine/v3.22/main" \
+    "busybox>=1.38.0-r12" \
+    "busybox-binsh>=1.38.0-r12" \
+    "ssl_client>=1.38.0-r12" \
     ca-certificates \
     libstdc++ \
     libatomic \

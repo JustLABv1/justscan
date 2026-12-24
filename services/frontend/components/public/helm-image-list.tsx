@@ -6,7 +6,6 @@ import { StatusDot, StatusTag, type StatusDotTone } from '@/components/ui/status
 import type { Scan } from '@/lib/api';
 import { pluralize, summarizeError } from '@/lib/labels';
 import type { ReactNode } from 'react';
-import { SeverityBar } from './severity-bar';
 
 const SCAN_STATE: Record<string, { label: string; tone: StatusDotTone }> = {
   completed: { label: 'Scanned', tone: 'success' },
@@ -78,22 +77,13 @@ export function HelmImageList({
             actions={action}
           >
             {scan.status === 'completed' ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <SeverityCounts
-                  critical={scan.critical_count ?? 0}
-                  high={scan.high_count ?? 0}
-                  medium={scan.medium_count ?? 0}
-                  low={scan.low_count ?? 0}
-                  emptyLabel="No known vulnerabilities"
-                />
-                <SeverityBar
-                  critical={scan.critical_count ?? 0}
-                  high={scan.high_count ?? 0}
-                  medium={scan.medium_count ?? 0}
-                  low={scan.low_count ?? 0}
-                  className="hidden sm:flex"
-                />
-              </div>
+              <SeverityCounts
+                critical={scan.critical_count ?? 0}
+                high={scan.high_count ?? 0}
+                medium={scan.medium_count ?? 0}
+                low={scan.low_count ?? 0}
+                emptyLabel="No known vulnerabilities"
+              />
             ) : scan.status === 'failed' ? (
               <p className="text-xs text-muted-foreground">
                 {summarizeError(scan.error_message) || 'The scan did not finish.'}

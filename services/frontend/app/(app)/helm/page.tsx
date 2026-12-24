@@ -1,6 +1,7 @@
 'use client';
 import { useConfirmDialog } from '@/components/confirm-dialog';
 import { useToast } from '@/components/toast';
+import { ListToolbar } from '@/components/ui/list-panel';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SeverityCounts } from '@/components/ui/badges';
@@ -487,36 +488,33 @@ export function HelmWorkspace({ mode = 'history' }: { mode?: 'history' | 'new' }
   return (
     <PageContainer size={mode === 'new' ? 'default' : 'full'}>
       <PageHeader
-        title={mode === 'new' ? 'New Helm scan' : 'Helm runs'}
+        title={mode === 'new' ? 'Scan a chart' : 'Helm charts'}
         description={
           mode === 'new'
             ? 'Extract images from a chart, review them, then configure and queue the run.'
-            : 'Review chart scan runs, investigate results, and return to the exact set of images that was queued.'
+            : 'Charts you have scanned, with the findings of all their images.'
         }
         breadcrumbs={
-          mode === 'new' ? [{ label: 'Helm', href: '/helm' }, { label: 'New scan' }] : undefined
+          mode === 'new'
+            ? [{ label: 'Helm charts', href: '/helm' }, { label: 'Scan a chart' }]
+            : undefined
         }
         actions={
-          mode === 'new' ? (
-            <Link className={buttonVariants({ variant: 'secondary' })} href="/helm">
-              <ArrowLeft01Icon size={14} />
-              Back to runs
-            </Link>
-          ) : (
+          mode === 'new' ? undefined : (
             <>
-              <Link className={buttonVariants({ variant: 'primary' })} href="/helm/new">
-                <PackageIcon size={15} />
-                New Helm scan
-              </Link>
               <Button
                 type="button"
-                variant="secondary"
+                variant="outline"
                 onPress={loadHistory}
                 isDisabled={historyLoading}
               >
                 <Refresh01Icon size={14} className={historyLoading ? 'animate-spin' : ''} />
                 Refresh
               </Button>
+              <Link className={buttonVariants({ variant: 'primary' })} href="/helm/new">
+                <PackageIcon size={15} />
+                Scan a chart
+              </Link>
             </>
           )
         }
@@ -603,7 +601,7 @@ export function HelmWorkspace({ mode = 'history' }: { mode?: 'history' | 'new' }
                   {!isOCI && (
                     <div className="grid gap-4 sm:grid-cols-2">
                       <TextField fullWidth isRequired value={chartName} onChange={setChartName}>
-                        <Label>Chart Name</Label>
+                        <Label>Chart name</Label>
                         <Input
                           variant="secondary"
                           placeholder="nginx"
@@ -612,21 +610,20 @@ export function HelmWorkspace({ mode = 'history' }: { mode?: 'history' | 'new' }
                         />
                       </TextField>
                       <TextField fullWidth value={chartVersion} onChange={setChartVersion}>
-                        <Label>Version</Label>
+                        <Label>Version (optional)</Label>
                         <Input
                           variant="secondary"
                           placeholder="15.3.0"
                           value={chartVersion}
                           onChange={(e) => setChartVersion(e.target.value)}
                         />
-                        <Description>Optional</Description>
                       </TextField>
                     </div>
                   )}
 
                   {isOCI && (
                     <TextField fullWidth value={chartVersion} onChange={setChartVersion}>
-                      <Label>Version</Label>
+                      <Label>Version (optional)</Label>
                       <Input
                         variant="secondary"
                         placeholder="1.0.0"
@@ -654,7 +651,7 @@ export function HelmWorkspace({ mode = 'history' }: { mode?: 'history' | 'new' }
                       isDisabled={extracting || !chartURL.trim()}
                       isPending={extracting}
                     >
-                      Extract Images
+                      Extract images
                     </Button>
                   </div>
                 </form>
@@ -1165,6 +1162,7 @@ function HelmRunHistory({
     return (
       <EmptyState
         icon={<PackageIcon size={24} />}
+        framed
         title="No Helm runs yet"
         steps={[
           'Point to a chart repository or OCI ref',
@@ -1207,42 +1205,43 @@ function HelmRunHistory({
   return (
     <>
       <Card className="gap-0 overflow-hidden py-0">
-        <div className="space-y-3 border-b border-border p-4">
-          <FilterChips
-            label="Filter Helm runs by status"
-            items={statusSegments.map((segment) => ({
-              id: segment.id,
-              label: segment.label,
-              count: segment.count,
-              tone: segment.count > 0 ? segment.tone : undefined,
-              active: statusFilter === segment.id,
-              onPress: () => {
-                setStatusFilter(segment.id);
+        <ListToolbar
+          search={
+            <SearchField
+              value={searchQuery}
+              onChange={(value) => {
+                setSearchQuery(value);
                 setPage(1);
-              },
-            }))}
-          >
-            {filteredRuns.length} of {runs.length}
-          </FilterChips>
-          <SearchField
-            name="helm-run-search"
-            aria-label="Search Helm runs"
-            variant="secondary"
-            className="w-full"
-          >
-            <SearchField.Group>
-              <SearchField.SearchIcon />
-              <SearchField.Input
-                value={searchQuery}
-                onChange={(event) => {
-                  setSearchQuery(event.target.value);
+              }}
+              name="helm-run-search"
+              aria-label="Search Helm runs"
+              variant="secondary"
+              className="w-full"
+            >
+              <SearchField.Group>
+                <SearchField.SearchIcon />
+                <SearchField.Input placeholder="Search chart, URL, owner, or run ID..." />
+                <SearchField.ClearButton />
+              </SearchField.Group>
+            </SearchField>
+          }
+          filters={
+            <FilterChips
+              label="Filter Helm runs by status"
+              items={statusSegments.map((segment) => ({
+                id: segment.id,
+                label: segment.label,
+                count: segment.count,
+                tone: segment.count > 0 ? segment.tone : undefined,
+                active: statusFilter === segment.id,
+                onPress: () => {
+                  setStatusFilter(segment.id);
                   setPage(1);
-                }}
-                placeholder="Search chart, URL, owner, or run ID..."
-              />
-              <SearchField.ClearButton />
-            </SearchField.Group>
-          </SearchField>
+                },
+              }))}
+            />
+          }
+        >
           <div className="flex items-center gap-2 lg:hidden">
             <Select
               aria-label="Sort Helm runs"
@@ -1279,7 +1278,7 @@ function HelmRunHistory({
               {sortDescriptor.direction === 'ascending' ? 'Ascending' : 'Descending'}
             </Button>
           </div>
-        </div>
+        </ListToolbar>
         {sortedRuns.length === 0 ? (
           <div className="p-4">
             <EmptyState

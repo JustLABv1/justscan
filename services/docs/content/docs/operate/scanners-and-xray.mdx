@@ -11,6 +11,23 @@ Tune concurrency and timeouts only after confirming registry reachability and sc
 
 See [registry and Xray modes](/scan-and-analyze/registries-and-xray) for the credentials and behavior expected by each Xray mode.
 
+## Database storage
+
+All workers read one shared copy of the scanner databases, so raising `scanner.concurrency` does not multiply them. They are stored under `TRIVY_CACHE_DIR` (`/app/data/trivy-cache` in the images):
+
+| Path                        | Content                                                            | Approximate size              |
+| --------------------------- | ------------------------------------------------------------------ | ----------------------------- |
+| `shared/db`                 | Trivy vulnerability database                                       | 2 GB                          |
+| `shared/java-db`            | Trivy Java database                                                | 1.5 GB                        |
+| `shared/grype-db`           | Grype database, only while Grype is enabled                        | 4 GB                          |
+| `worker-N`, `sbom-fallback` | Links to the databases and the image-analysis cache of that worker | Depends on the scanned images |
+
+JustScan checks the databases at startup, every hour, and before each scan. A database older than `scanner.db_max_age_hours` is downloaded next to the current one; running scans keep the version they started with, and the old version is deleted once no worker uses it. Plan free space for one additional copy during a refresh. The Java database is published every few days and is only downloaded again when its publisher has announced an update.
+
+Turning Grype off removes its database at the next check. Upgrading from a version that kept one copy per worker reuses the newest existing copy and removes the others, including the former `bootstrap` directory. Temporary image layers are deleted after every scan, also when it is cancelled or times out.
+
+When both scanners report the same finding, JustScan merges it. Findings in distribution packages keep the severity assigned by the distribution instead of the NVD rating of the upstream project, and each installed version of a package is listed separately.
+
 ## Xray capacity and deadlines
 
 Xray has its own queue and bounded coordinators. Local Trivy workers do not wait behind Xray downloads or remote polling. Each Xray coordinator acquires a preparation slot before claiming a pending scan, releases it while waiting for Xray, and acquires a slot again to import results. Up to `scanner.xray_max_active` coordinators can run per backend replica; `scanner.xray_concurrency` sets the size of each of two separate pools: preparation and import. Completed provider results therefore do not wait behind cold downloads. These limits require a backend restart. They are also available in the administrator scanner runtime panel.

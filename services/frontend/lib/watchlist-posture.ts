@@ -6,6 +6,7 @@ export type WatchlistPostureKind =
   | 'blocked'
   | 'scan_failed'
   | 'intelligence_pending'
+  | 'cancelled'
   | 'running'
   | 'compliant'
   | 'no_policy'
@@ -73,11 +74,25 @@ export function getWatchlistPosture(item: WatchlistItem): WatchlistPosture {
     };
   }
 
+  if (scan?.status === 'cancelled') {
+    return {
+      kind: 'cancelled',
+      label: 'Cancelled',
+      description: 'The last scan was stopped before it finished',
+      tone: 'neutral',
+    };
+  }
+
   if (scan?.status === 'running' || scan?.status === 'pending') {
     return {
       kind: 'running',
       label: scan.status === 'pending' ? 'Queued' : 'Running',
-      description: scan.current_step ? humanize(scan.current_step) : 'Scan in progress',
+      description:
+        scan.status === 'pending'
+          ? 'Waiting for a free scanner'
+          : scan.current_step
+            ? humanize(scan.current_step)
+            : 'Scan in progress',
       tone: 'accent',
     };
   }
@@ -86,7 +101,7 @@ export function getWatchlistPosture(item: WatchlistItem): WatchlistPosture {
     const count = item.intelligence_summary.changed_cve_count;
     return {
       kind: 'intelligence_pending',
-      label: 'CVE confirmation pending',
+      label: 'Re-scan recommended',
       description: `${count} CVE${count === 1 ? '' : 's'} changed; run the next scan to confirm posture`,
       tone: 'warning',
     };

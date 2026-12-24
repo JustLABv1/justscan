@@ -1,5 +1,6 @@
 'use client';
 
+import { labelFor, SUPPRESSION_STATUS_LABELS } from '@/lib/labels';
 import { MessageSquareText, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { Badge } from '@/components/panelui/badge';
 import { Card } from '@/components/panelui/card';
@@ -125,7 +126,7 @@ export function FindingReviewPanel({
             </div>
             <Card.Action>
               <Badge variant={suppression ? 'warning' : 'secondary'} dot={Boolean(suppression)}>
-                {suppression ? suppression.status.replace(/_/g, ' ') : 'None'}
+                {suppression ? labelFor(SUPPRESSION_STATUS_LABELS, suppression.status) : 'None'}
               </Badge>
             </Card.Action>
           </Card.Header>

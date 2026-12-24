@@ -1,21 +1,15 @@
 'use client';
 
+import { ShareBar } from '@/components/ui/share-bars';
+import { ScanLiveView } from '@/components/scans/scan-live-view';
 import { StatusAlert } from '@/components/ui/form-alert';
-
-import { Spinner as PanelSpinner } from '@/components/panelui/spinner';
+import { formatStatusLabel } from '@/components/ui/badges';
 
 import { getScanXrayRequestLogs } from '@/lib/api/scans';
 import type { ScanStepLog, XRayRequestLog } from '@/lib/api/types/scans';
+import { formatScannerLog } from '@/lib/labels';
 import { fullDate, timeAgo } from '@/lib/time';
-import {
-  Alert,
-  Button,
-  Card,
-  Chip,
-  DetailSheet,
-  ProgressBar,
-  useOverlayState,
-} from '@/components/ui';
+import { Alert, Button, Card, Chip, DetailSheet, useOverlayState } from '@/components/ui';
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 
@@ -25,7 +19,6 @@ type StepDefinition = {
   key: string;
   title: string;
   description: string;
-  detailMessages: string[];
 };
 
 type StepView = StepDefinition & {
@@ -36,8 +29,7 @@ type ProgressModel = {
   activeKey: string;
   eyebrow: string;
   title: string;
-  detailMessages: string[];
-  note: string;
+  description: string;
   steps: StepView[];
 };
 
@@ -56,46 +48,26 @@ const LOCAL_PROGRESS_STEPS: StepDefinition[] = [
     key: 'queued',
     title: 'Queued in JustScan',
     description: 'Waiting for a scanner worker and free execution capacity.',
-    detailMessages: [
-      'The scan request is queued and waiting for the next available worker.',
-      'JustScan has accepted the scan and is holding it until scanner capacity frees up.',
-    ],
   },
   {
     key: 'preparing_image',
-    title: 'Preparing Image',
+    title: 'Preparing image',
     description: 'Preparing the scan environment and resolving image metadata.',
-    detailMessages: [
-      'The backend is preparing the scan environment, cache, and registry context.',
-      'Scanner prerequisites are being checked before the image analysis starts.',
-    ],
   },
   {
     key: 'scanning_image',
-    title: 'Scanning Image',
+    title: 'Scanning image',
     description: 'The scanner is actively inspecting the image contents.',
-    detailMessages: [
-      'The scanner is analyzing packages and dependencies inside the image now.',
-      'Image contents are being inspected and matched against vulnerability data sources.',
-    ],
   },
   {
     key: 'processing_results',
-    title: 'Processing Results',
+    title: 'Processing results',
     description: 'Parsing findings and merging scanner output into normalized results.',
-    detailMessages: [
-      'Findings are being parsed, normalized, and merged into a single result set.',
-      'Scanner output is being deduplicated and prepared for persistence.',
-    ],
   },
   {
     key: 'finalizing_report',
-    title: 'Finalizing Report',
+    title: 'Finalizing report',
     description: 'Persisting findings, metadata, and report details.',
-    detailMessages: [
-      'The final report, counts, and metadata are being written to the database.',
-      'JustScan is wrapping up enrichment and persisting the completed scan record.',
-    ],
   },
 ];
 
@@ -104,53 +76,36 @@ const XRAY_PROGRESS_STEPS: StepDefinition[] = [
     key: 'queued',
     title: 'Queued in JustScan',
     description: 'Waiting for Xray preparation capacity.',
-    detailMessages: ['Waiting for an available Xray coordinator and preparation slot.'],
   },
   {
     key: 'preparing_image',
-    title: 'Preparing Image',
+    title: 'Preparing image',
     description: 'Resolving the requested platform and immutable image digest from Artifactory.',
-    detailMessages: [
-      'Reading the manifest, image digest, and configuration from Artifactory. Transient upstream or cache responses are retried here.',
-    ],
   },
   {
     key: 'warming_cache',
-    title: 'Warming Cache',
+    title: 'Warming cache',
     description: 'Downloading the selected image layers through Artifactory.',
-    detailMessages: ['Caching the selected image. Completed blobs are preserved across retries.'],
   },
   {
     key: 'indexing_artifact',
     title: 'Waiting for Initial Xray Status',
     description: 'Waiting for Xray to expose the cached artifact.',
-    detailMessages: [
-      'The download has finished. Waiting for the provider to expose the artifact status.',
-    ],
   },
   {
     key: 'queued_in_xray',
-    title: 'Requesting Xray Scan',
+    title: 'Requesting Xray scan',
     description: 'Sending the rescan request to Xray.',
-    detailMessages: [
-      'Submitting the rescan request. This stage does not measure the provider queue position.',
-    ],
   },
   {
     key: 'waiting_for_xray',
     title: 'Waiting for Xray',
     description: 'Waiting for a completed result and artifact summary.',
-    detailMessages: [
-      'Polling Xray for the selected artifact. The latest provider status appears in the activity log.',
-    ],
   },
   {
     key: 'importing_results',
-    title: 'Importing Results',
+    title: 'Importing results',
     description: 'Importing findings, SBOM, policy context, and suppressions.',
-    detailMessages: [
-      'Waiting for import capacity or importing report data; a local SBOM fallback may also run.',
-    ],
   },
 ];
 
@@ -171,9 +126,6 @@ function xrayProgressSteps(mode?: 'full' | 'limited' | null): StepDefinition[] {
           ...step,
           title: 'Waiting for Provider Result',
           description: 'Waiting for the existing Xray analysis to complete.',
-          detailMessages: [
-            'The download has finished. Limited mode waits for the provider-managed result without requesting a rescan.',
-          ],
         },
       ];
     }
@@ -186,19 +138,16 @@ const TERMINAL_PROGRESS_STEPS: StepDefinition[] = [
     key: 'completed',
     title: 'Completed',
     description: 'The scan finished successfully and the report is ready.',
-    detailMessages: ['The scan finished successfully and the report is ready.'],
   },
   {
     key: 'failed',
     title: 'Failed',
     description: 'The scan stopped because the backend encountered an error.',
-    detailMessages: ['The scan stopped because the backend encountered an error.'],
   },
   {
     key: 'cancelled',
     title: 'Cancelled',
     description: 'The scan was intentionally stopped before completion.',
-    detailMessages: ['The scan was intentionally stopped before completion.'],
   },
 ];
 
@@ -220,6 +169,7 @@ function formatElapsed(elapsedSeconds: number): string {
 }
 
 function formatDuration(durationMs: number): string {
+  if (durationMs > 0 && durationMs < 1000) return '< 1s';
   const totalSeconds = Math.max(0, Math.round(durationMs / 1000));
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
@@ -246,13 +196,6 @@ function resolveStepLogEnd(
   return stepLog.completed_at ?? nextStep?.started_at ?? completedAt ?? null;
 }
 
-function stepOutputCount(stepLog?: ScanStepLog | null): number {
-  if (!stepLog) {
-    return 0;
-  }
-  return stepLog.output_count ?? stepLog.output.length;
-}
-
 function prettyXrayValue(value: unknown): string {
   if (value == null) {
     return '';
@@ -275,26 +218,6 @@ function providerLabel(scanProvider?: string | null, stepLogs?: ScanStepLog[] | 
     return PROVIDER_LABELS.artifactory_xray;
   }
   return PROVIDER_LABELS.trivy;
-}
-
-function isBlockedXrayPolicy(
-  externalStatus?: string | null,
-  scanProvider?: string | null
-): boolean {
-  return scanProvider === 'artifactory_xray' && externalStatus === 'blocked_by_xray_policy';
-}
-
-function hasRecoveredBlockedSummary(stepLogs?: ScanStepLog[] | null): boolean {
-  return (stepLogs ?? []).some((stepLog) =>
-    stepLog.output.some((line) => {
-      const normalized = line.toLowerCase();
-      return (
-        normalized.includes('blocked-artifact summary') ||
-        normalized.includes('stored ') ||
-        normalized.includes('xray returned no vulnerabilities')
-      );
-    })
-  );
 }
 
 function effectiveTimelineStatus(
@@ -407,7 +330,6 @@ function describeStep(step: string): StepDefinition {
     key: step,
     title: titleCaseStep(step),
     description: 'This step was recorded by the backend during scan execution.',
-    detailMessages: ['This step was recorded by the backend during scan execution.'],
   };
 }
 
@@ -468,10 +390,7 @@ function buildProgressModel(
     activeKey: resolvedStep.key,
     eyebrow: `Stage ${Math.min(activeIndex + 1, stepViews.length)} of ${stepViews.length}`,
     title: resolvedStep.title,
-    detailMessages: resolvedStep.detailMessages,
-    note: xrayFlow
-      ? 'This progress is driven by live backend states from the Xray integration.'
-      : 'This progress is driven by live backend states from the local scanner worker.',
+    description: resolvedStep.description,
     steps: stepViews,
   };
 }
@@ -517,7 +436,7 @@ type PipelineStepRuntime = StepView & {
 function scanStatusLabel(status: string): string {
   if (status === 'pending') return 'Queued in JustScan';
   if (status === 'running') return 'Running';
-  return titleCaseStep(status);
+  return formatStatusLabel(status);
 }
 
 function pipelineStatusColor(
@@ -525,76 +444,9 @@ function pipelineStatusColor(
 ): 'default' | 'accent' | 'success' | 'warning' | 'danger' {
   if (status === 'completed') return 'success';
   if (status === 'failed') return 'danger';
-  if (status === 'cancelled' || status === 'blocked_by_xray_policy') return 'warning';
-  if (status === 'pending') return 'default';
+  if (status === 'blocked_by_xray_policy') return 'warning';
+  if (status === 'pending' || status === 'cancelled') return 'default';
   return 'accent';
-}
-
-function stepStateTone(state: ProgressStepState): {
-  color: 'default' | 'accent' | 'success';
-  label: string;
-  rowClassName: string;
-} {
-  if (state === 'complete') {
-    return {
-      color: 'success',
-      label: 'Done',
-      rowClassName: 'bg-success/5 text-success-foreground',
-    };
-  }
-  if (state === 'active') {
-    return {
-      color: 'accent',
-      label: 'Running',
-      rowClassName: 'bg-primary/5 text-primary',
-    };
-  }
-  return {
-    color: 'default',
-    label: 'Waiting',
-    rowClassName: 'bg-default/40 text-muted-foreground',
-  };
-}
-
-function StepStatusIcon({ state, title }: { state: ProgressStepState; title: string }) {
-  if (state === 'complete') {
-    return (
-      <span
-        aria-label={`${title} complete`}
-        className="flex size-5 items-center justify-center rounded-full bg-success text-success-foreground"
-      >
-        <svg
-          aria-hidden
-          className="size-3"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="3"
-          viewBox="0 0 24 24"
-        >
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
-      </span>
-    );
-  }
-
-  if (state === 'active') {
-    return (
-      <span className="flex size-5 items-center justify-center text-primary">
-        <PanelSpinner size="md" label={`${title} running`} />
-      </span>
-    );
-  }
-
-  return (
-    <span
-      aria-label={`${title} waiting`}
-      className="flex size-5 items-center justify-center rounded-full bg-default"
-    >
-      <span aria-hidden className="size-1.5 rounded-full bg-muted" />
-    </span>
-  );
 }
 
 function resolvePipelineStepRuntime({
@@ -634,7 +486,9 @@ function resolvePipelineStepRuntime({
           ? formatElapsed(activeDurationSeconds)
           : step.state === 'pending'
             ? 'Waiting'
-            : 'Starting';
+            : step.state === 'complete'
+              ? 'Done'
+              : 'Starting';
 
     return {
       ...step,
@@ -705,90 +559,22 @@ function resolveTimelinePipelineSteps({
   });
 }
 
-function PipelineDurationList({
-  steps,
-  selectedStepId,
-  onStepSelect,
-}: {
-  steps: PipelineStepRuntime[];
-  selectedStepId?: string | null;
-  onStepSelect?: (stepId: string) => void;
-}) {
-  return (
-    <div>
-      <ol className="space-y-1.5">
-        {steps.map((step, index) => {
-          const tone = stepStateTone(step.state);
-          const isSelected = selectedStepId === step.runtimeId;
-          const rowClassName = `flex h-auto w-full items-center justify-start gap-3 whitespace-normal rounded-lg px-3 py-2.5 text-left ${
-            step.state === 'active' ? 'bg-primary/5' : ''
-          } ${isSelected ? 'ring-1 ring-primary/25' : ''}`;
-          const rowContent = (
-            <>
-              <StepStatusIcon state={step.state} title={step.title} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">{step.title}</p>
-                {step.startedAt ? (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Started {timeAgo(step.startedAt)}
-                  </p>
-                ) : null}
-              </div>
-              <span className={`rounded-full px-2.5 py-1 font-mono text-xs ${tone.rowClassName}`}>
-                {step.durationLabel}
-              </span>
-            </>
-          );
-
-          return (
-            <li key={`${step.runtimeId}-duration-${index}`}>
-              {onStepSelect ? (
-                <Button
-                  variant="ghost"
-                  aria-pressed={isSelected}
-                  className={rowClassName}
-                  onPress={() => onStepSelect(step.runtimeId)}
-                >
-                  {rowContent}
-                </Button>
-              ) : (
-                <div className={rowClassName}>{rowContent}</div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
-}
-
-function PipelineLiveLogs({
-  activeStep,
-  detailMessage,
-  history = false,
-}: {
-  activeStep: PipelineStepRuntime | null;
-  detailMessage: string;
-  history?: boolean;
-}) {
-  const visibleLogs = activeStep && activeStep.output.length > 0 ? activeStep.output.slice(-7) : [];
-  const placeholder = history ? 'No output was recorded for this stage.' : detailMessage;
-
+function StageOutput({ output }: { output: string[] }) {
   return (
     <div className="rounded-lg border border-border bg-muted/30 p-3">
-      {visibleLogs.length > 0 ? (
+      {output.length > 0 ? (
         <ol className="max-h-96 space-y-1 overflow-y-auto text-xs text-foreground">
-          {visibleLogs.map((line, index) => (
-            <li key={index} className="break-words font-mono leading-5">
-              {line.replace(/^(\$|->)\s?/, '')}
+          {output.map((line, index) => (
+            <li
+              key={index}
+              className="whitespace-pre-wrap font-mono leading-5 [overflow-wrap:anywhere]"
+            >
+              {formatScannerLog(line.replace(/^(\$|->)\s?/, ''))}
             </li>
           ))}
         </ol>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          {placeholder}
-          {history ? null : ' Waiting for the next update…'}
-        </p>
+        <p className="text-sm text-muted-foreground">No output was recorded for this stage.</p>
       )}
     </div>
   );
@@ -800,27 +586,36 @@ function PipelineHistoryCard({
   providerName,
   elapsed,
   runtimeSteps,
-  activeStep,
-  detailMessage,
-  selectedStepId,
-  onStepSelect,
   actions,
-}: Pick<
-  Parameters<typeof ScanPipelineCard>[0],
-  | 'status'
-  | 'subtitle'
-  | 'providerName'
-  | 'elapsed'
-  | 'runtimeSteps'
-  | 'activeStep'
-  | 'detailMessage'
-  | 'selectedStepId'
-  | 'onStepSelect'
-  | 'actions'
->) {
+}: {
+  status: string;
+  subtitle?: string;
+  providerName: string;
+  elapsed: number;
+  runtimeSteps: PipelineStepRuntime[];
+  actions?: ReactNode;
+}) {
+  const durations = runtimeSteps.map((step) =>
+    step.startedAt && step.completedAt
+      ? Math.max(0, Date.parse(step.completedAt) - Date.parse(step.startedAt))
+      : 0
+  );
+  const sum = durations.reduce((a, b) => a + b, 0);
+  const failure = runtimeSteps.findIndex((step) => step.key === 'failed');
+  const failedIndex =
+    failure >= 0
+      ? failure
+      : status === 'failed' || status === 'blocked_by_xray_policy'
+        ? runtimeSteps.length - 1
+        : -1;
+  // One hue in steps: only a failed stage may look like a warning.
+  const color = (i: number) =>
+    i === failedIndex
+      ? 'var(--destructive)'
+      : `color-mix(in oklab, var(--primary) ${Math.max(30, 100 - i * 16)}%, var(--muted))`;
   return (
     <Card className="overflow-hidden gap-0 py-0">
-      <Card.Header className="flex-row flex-wrap items-start justify-between gap-3 p-4">
+      <Card.Header className="flex flex-row flex-wrap items-start justify-between gap-3 p-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Card.Title className="text-sm font-medium">Execution timeline</Card.Title>
@@ -835,138 +630,51 @@ function PipelineHistoryCard({
         </div>
         {actions}
       </Card.Header>
-      <div className="grid border-y border-border lg:grid-cols-[minmax(240px,1fr)_minmax(0,2fr)]">
-        <div className="min-w-0 border-b border-border p-3 lg:border-r lg:border-b-0">
-          <PipelineDurationList
-            onStepSelect={onStepSelect}
-            selectedStepId={selectedStepId}
-            steps={runtimeSteps}
+      {sum > 0 && (
+        <div className="px-4 pb-4">
+          <ShareBar
+            animate
+            className="h-3 w-full"
+            parts={runtimeSteps.map((step, i) => ({
+              key: step.runtimeId,
+              value: durations[i],
+              color: color(i),
+            }))}
           />
         </div>
-        <div className="min-w-0 space-y-3 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-medium">{activeStep?.title ?? 'Step output'}</h3>
-            <span className="font-mono text-xs text-muted-foreground">
-              {activeStep?.durationLabel}
-            </span>
-          </div>
-          {activeStep?.startedAt ? (
-            <p className="text-xs text-muted-foreground">
-              Started {fullDate(activeStep.startedAt)}
-            </p>
-          ) : null}
-          <PipelineLiveLogs history activeStep={activeStep} detailMessage={detailMessage} />
-        </div>
+      )}
+      <div className="divide-y border-y">
+        {runtimeSteps.map((step, i) => (
+          <details key={step.runtimeId} open={i === failedIndex} className="group">
+            <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-muted/40">
+              <span
+                className="text-muted-foreground transition-transform group-open:rotate-90"
+                aria-hidden
+              >
+                ›
+              </span>
+              <span className="size-2 shrink-0 rounded-sm" style={{ backgroundColor: color(i) }} />
+              <span className="flex-1 text-sm font-medium">{step.title}</span>
+              {i === failedIndex && <span className="text-xs text-destructive">Failed</span>}
+              <span className="hidden text-xs text-muted-foreground sm:inline">
+                {step.output.length} {step.output.length === 1 ? 'event' : 'events'}
+              </span>
+              <span className="w-20 text-right text-sm tabular-nums">{step.durationLabel}</span>
+            </summary>
+            <div className="space-y-2 px-4 pb-4 sm:pl-12">
+              {step.startedAt && (
+                <p className="text-xs text-muted-foreground">Started {fullDate(step.startedAt)}</p>
+              )}
+              <StageOutput output={step.output} />
+            </div>
+          </details>
+        ))}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs text-muted-foreground">
         <span>{formatElapsed(elapsed)} elapsed</span>
         <span>{runtimeSteps.length} stages</span>
       </div>
     </Card>
-  );
-}
-
-function ScanPipelineCard({
-  status,
-  subtitle,
-  providerName,
-  progress,
-  progressPercent,
-  elapsed,
-  runtimeSteps,
-  activeStep,
-  detailMessage,
-  selectedStepId,
-  onStepSelect,
-  actions,
-  history = false,
-}: {
-  status: string;
-  image?: string;
-  subtitle?: string;
-  providerName: string;
-  progress: ProgressModel;
-  progressPercent: number;
-  elapsed: number;
-  runtimeSteps: PipelineStepRuntime[];
-  activeStep: PipelineStepRuntime | null;
-  detailMessage: string;
-  selectedStepId?: string | null;
-  onStepSelect?: (stepId: string) => void;
-  actions?: ReactNode;
-  history?: boolean;
-}) {
-  if (history)
-    return (
-      <PipelineHistoryCard
-        {...{
-          status,
-          subtitle,
-          providerName,
-          elapsed,
-          runtimeSteps,
-          activeStep,
-          detailMessage,
-          selectedStepId,
-          onStepSelect,
-          actions,
-        }}
-      />
-    );
-  return (
-    <Card className="gap-0 overflow-hidden py-0">
-      <Card.Header className="flex flex-row flex-wrap items-center justify-between gap-3 border-b p-4">
-        <div className="space-y-1">
-          <Card.Title>{status === 'pending' ? 'Waiting to scan' : 'Scan in progress'}</Card.Title>
-          <Card.Description>
-            {providerName} · {formatElapsed(elapsed)} elapsed
-          </Card.Description>
-        </div>
-        {actions}
-      </Card.Header>
-      <Card.Content className="space-y-4 p-4">
-        <div
-          className="flex items-center justify-between gap-3 text-xs text-muted-foreground"
-          role="status"
-        >
-          <span>{progress.title}</span>
-          <span className="shrink-0">{progress.eyebrow}</span>
-        </div>
-        <ProgressBar
-          aria-label="Scan activity"
-          size="sm"
-          value={progressPercent}
-          isIndeterminate={status === 'pending' || status === 'running'}
-        >
-          <ProgressBar.Track>
-            <ProgressBar.Fill />
-          </ProgressBar.Track>
-        </ProgressBar>
-        <PipelineDurationList
-          onStepSelect={onStepSelect}
-          selectedStepId={selectedStepId}
-          steps={runtimeSteps}
-        />
-      </Card.Content>
-      <details className="border-t">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-medium marker:text-muted-foreground">
-          Scanner output
-        </summary>
-        <div className="px-4 pb-4">
-          <PipelineLiveLogs activeStep={activeStep} detailMessage={detailMessage} />
-        </div>
-      </details>
-    </Card>
-  );
-}
-
-function QueuePositionNote({ status, position }: { status: string; position?: number }) {
-  if (status !== 'pending' || position == null) return null;
-  return (
-    <p className="text-xs text-muted-foreground">
-      Approximate position among visible queued scans for this provider in the selected workspace.
-      Start order can change.
-    </p>
   );
 }
 
@@ -992,7 +700,6 @@ export function ScanningAnimation({
   const startedAtMs = startedAt ? new Date(startedAt).getTime() : null;
   const [fallbackStart, setFallbackStart] = useState<number | null>(startedAtMs);
   const [now, setNow] = useState(() => startedAtMs ?? 0);
-  const [detailTick, setDetailTick] = useState(0);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -1005,17 +712,9 @@ export function ScanningAnimation({
     return () => clearInterval(timer);
   }, [startedAtMs]);
 
-  useEffect(() => {
-    const timer = setInterval(() => setDetailTick((previous) => previous + 1), 2600);
-    return () => clearInterval(timer);
-  }, []);
-
   const baseStart = startedAtMs ?? fallbackStart ?? now;
   const elapsed = Math.max(0, Math.floor((now - baseStart) / 1000));
   const progress = buildProgressModel(status, currentStep, scanProvider, xrayMode, queuePosition);
-  const detailMessage =
-    progress.detailMessages[detailTick % progress.detailMessages.length] ??
-    progress.detailMessages[0];
   const orderedLogs = orderStepLogs(stepLogs);
   const providerName = providerLabel(scanProvider, orderedLogs);
   const runtimeSteps = resolvePipelineStepRuntime({
@@ -1044,19 +743,24 @@ export function ScanningAnimation({
 
   return (
     <section className="space-y-4">
-      <ScanPipelineCard
-        activeStep={activeStep}
-        detailMessage={detailMessage}
-        elapsed={elapsed}
-        image={image}
-        progress={progress}
-        progressPercent={0}
+      <ScanLiveView
+        activeKey={progress.activeKey}
+        description={progress.description}
+        elapsedLabel={formatElapsed(elapsed)}
+        eyebrow={progress.eyebrow}
+        note={
+          status === 'pending' && queuePosition != null ? (
+            <p className="text-xs text-muted-foreground">
+              Approximate position among visible queued scans for this provider in the selected
+              workspace. Start order can change.
+            </p>
+          ) : null
+        }
         providerName={providerName}
-        runtimeSteps={runtimeSteps}
-        status={status}
+        stages={runtimeSteps}
+        title={progress.title}
       />
 
-      <QueuePositionNote status={status} position={queuePosition} />
       {runtimeWarning ? (
         <Alert status="warning">
           <Alert.Indicator />
@@ -1089,7 +793,6 @@ export function ScanStepTimeline({
   xrayProviderScannedAt?: string | null;
   scanId?: string | null;
 }) {
-  const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
   const [now, setNow] = useState(0);
   const xrayDebugModal = useOverlayState();
   const [xrayLogs, setXrayLogs] = useState<XRayRequestLog[]>([]);
@@ -1098,14 +801,19 @@ export function ScanStepTimeline({
   const [selectedXrayLogID, setSelectedXrayLogID] = useState<string | null>(null);
 
   useEffect(() => {
+    if (completedAt) return;
     const clock = window.setInterval(() => setNow(new Date().getTime()), 1000);
     return () => window.clearInterval(clock);
-  }, []);
+  }, [completedAt]);
 
   const orderedLogs = orderStepLogs(stepLogs);
 
   if (orderedLogs.length === 0) {
-    return null;
+    return (
+      <Card className="p-6 text-sm text-muted-foreground">
+        No execution events were recorded for this scan.
+      </Card>
+    );
   }
 
   const finalTimestamp = completedAt ?? orderedLogs[orderedLogs.length - 1]?.completed_at ?? null;
@@ -1116,49 +824,9 @@ export function ScanStepTimeline({
       : null;
   const elapsedSeconds = totalDurationMs !== null ? Math.round(totalDurationMs / 1000) : 0;
   const providerName = providerLabel(scanProvider, orderedLogs);
-  const totalOutputs = orderedLogs.reduce((count, stepLog) => count + stepOutputCount(stepLog), 0);
-  const blockedByPolicy = isBlockedXrayPolicy(externalStatus, scanProvider);
-  const recoveredBlockedSummary = blockedByPolicy && hasRecoveredBlockedSummary(orderedLogs);
   const effectiveStatus = effectiveTimelineStatus(status, externalStatus);
   const timelineSteps = resolveTimelinePipelineSteps({ orderedLogs, completedAt, now });
   const canShowXrayDebug = scanProvider === 'artifactory_xray' && Boolean(scanId);
-  const resolvedSelectedStepId =
-    selectedStepId && orderedLogs.some((stepLog) => stepLog.id === selectedStepId)
-      ? selectedStepId
-      : orderedLogs[orderedLogs.length - 1]?.id;
-  const selectedPipelineStep =
-    timelineSteps.find((step) => step.runtimeId === resolvedSelectedStepId) ??
-    timelineSteps[timelineSteps.length - 1] ??
-    null;
-  const activeTimelineStepIndex = timelineSteps.findIndex((step) => step.state === 'active');
-  const timelineProgressPercent = finalTimestamp
-    ? 100
-    : timelineSteps.length <= 1
-      ? 100
-      : Math.max(
-          0,
-          Math.min(
-            100,
-            ((activeTimelineStepIndex === -1 ? timelineSteps.length - 1 : activeTimelineStepIndex) /
-              (timelineSteps.length - 1)) *
-              100
-          )
-        );
-  const timelineProgress: ProgressModel = {
-    activeKey: selectedPipelineStep?.key ?? 'completed',
-    eyebrow: `${orderedLogs.length} recorded step${orderedLogs.length === 1 ? '' : 's'}`,
-    title:
-      blockedByPolicy && selectedPipelineStep?.key === 'failed'
-        ? 'Blocked by Xray policy'
-        : (selectedPipelineStep?.title ?? scanStatusLabel(effectiveStatus ?? 'completed')),
-    detailMessages: [selectedPipelineStep?.description ?? 'The scan timeline has been recorded.'],
-    note:
-      blockedByPolicy && recoveredBlockedSummary
-        ? 'Xray blocked the normal scan path, but JustScan recovered artifact summary data and imported the provider findings it could access.'
-        : 'This pipeline is reconstructed from the backend step logs persisted for this scan.',
-    steps: timelineSteps,
-  };
-
   const selectedXrayLog =
     xrayLogs.find((entry) => entry.id === selectedXrayLogID) ??
     xrayLogs[xrayLogs.length - 1] ??
@@ -1190,8 +858,7 @@ export function ScanStepTimeline({
 
   return (
     <section className="space-y-4">
-      <ScanPipelineCard
-        history
+      <PipelineHistoryCard
         actions={
           canShowXrayDebug ? (
             <Button
@@ -1205,19 +872,11 @@ export function ScanStepTimeline({
             </Button>
           ) : null
         }
-        activeStep={selectedPipelineStep}
-        detailMessage={timelineProgress.note}
         elapsed={elapsedSeconds}
-        onStepSelect={setSelectedStepId}
-        progress={timelineProgress}
-        progressPercent={timelineProgressPercent}
         providerName={providerName}
         runtimeSteps={timelineSteps}
-        selectedStepId={resolvedSelectedStepId}
         status={effectiveStatus ?? 'completed'}
-        subtitle={`${totalOutputs} backend update${totalOutputs === 1 ? '' : 's'} captured${
-          finalTimestamp ? ` · Finished ${timeAgo(finalTimestamp)}` : ''
-        }`}
+        subtitle={finalTimestamp ? `Finished ${fullDate(finalTimestamp)}` : undefined}
       />
 
       {scanProvider === 'artifactory_xray' && xrayMode === 'limited' ? (

@@ -19,6 +19,7 @@ import {
   Shield01Icon,
   ShieldKeyIcon,
   Tag01Icon,
+  UserIcon,
 } from 'hugeicons-react';
 import type { ComponentType, CSSProperties } from 'react';
 
@@ -33,29 +34,33 @@ export type NavItem = { href: string; label: string; Icon: SidebarIcon };
 
 export type NavGroup = {
   id: string;
-  /** Section heading. Omit for a flat, unlabeled list. */
+  /** Section heading. Omit for an unlabelled list. */
   label?: string;
-  /** Collapsible groups stay closed until opened, unless the current page lives inside. */
-  collapsible?: boolean;
   items: NavItem[];
 };
 
-export const workspaceNavGroups: NavGroup[] = [
+/** The pages people work in every day. Everything that is set up once lives in the settings area. */
+export const primaryNav: NavItem[] = [
+  { href: '/dashboard', label: 'Dashboard', Icon: DashboardSquare01Icon },
+  { href: '/scans', label: 'Scans', Icon: Shield01Icon },
+  { href: '/watchlist', label: 'Watchlist', Icon: Clock01Icon },
+  { href: '/git-repositories', label: 'Repositories', Icon: GitBranchIcon },
+  { href: '/helm', label: 'Helm charts', Icon: PackageIcon },
+  { href: '/vulnkb', label: 'Vulnerabilities', Icon: BookOpen01Icon },
+];
+
+export const assistantNavItem: NavItem = {
+  href: '/assistant',
+  label: 'Assistant',
+  Icon: AiContentGenerator01Icon,
+};
+
+export const SETTINGS_HOME = '/registries';
+
+export const settingsNavGroups: NavGroup[] = [
   {
-    id: 'primary',
-    items: [
-      { href: '/dashboard', label: 'Dashboard', Icon: DashboardSquare01Icon },
-      { href: '/scans', label: 'Scans', Icon: Shield01Icon },
-      { href: '/watchlist', label: 'Watchlist', Icon: Clock01Icon },
-      { href: '/git-repositories', label: 'Git repositories', Icon: GitBranchIcon },
-      { href: '/helm', label: 'Helm charts', Icon: PackageIcon },
-      { href: '/vulnkb', label: 'Vulnerability KB', Icon: BookOpen01Icon },
-    ],
-  },
-  {
-    id: 'manage',
-    label: 'Manage',
-    collapsible: true,
+    id: 'workspace',
+    label: 'Workspace',
     items: [
       { href: '/registries', label: 'Registries', Icon: ServerStack01Icon },
       { href: '/helm-registry-credentials', label: 'Helm credentials', Icon: Key01Icon },
@@ -65,10 +70,20 @@ export const workspaceNavGroups: NavGroup[] = [
       { href: '/orgs', label: 'Organizations', Icon: Building04Icon },
     ],
   },
+  {
+    id: 'account',
+    label: 'Your account',
+    items: [
+      { href: '/profile', label: 'Profile', Icon: UserIcon },
+      { href: '/profile/tokens', label: 'API tokens', Icon: ShieldKeyIcon },
+      { href: '/profile/notifications', label: 'Notifications', Icon: LinkSquare02Icon },
+    ],
+  },
 ];
 
 export const adminEntryGroup: NavGroup = {
   id: 'admin',
+  label: 'Platform',
   items: [{ href: '/admin', label: 'Administration', Icon: Settings01Icon }],
 };
 
@@ -93,7 +108,7 @@ const adminItemIcons: Record<AdminTab, SidebarIcon> = {
 
 export const adminNavGroups: NavGroup[] = ADMIN_AREAS.map((area) => ({
   id: area.label,
-  label: area.label,
+  label: area.value === 'overview' ? undefined : area.label,
   items: area.tabs.map((tab) => ({
     href: tab.href,
     label: tab.label,
@@ -105,19 +120,20 @@ export function isActiveRoute(pathname: string, href: string) {
   return pathname === href || (href !== '/admin' && pathname.startsWith(href + '/'));
 }
 
-/** The deepest nav item that matches the current route. */
-export function currentSectionItem(groups: NavGroup[], pathname: string): NavItem | undefined {
-  return groups
-    .flatMap((group) => group.items)
+/** The deepest nav item that matches the current route, so nested pages mark only themselves. */
+export function currentNavItem(items: NavItem[], pathname: string): NavItem | undefined {
+  return items
     .filter((item) => isActiveRoute(pathname, item.href))
     .sort((a, b) => b.href.length - a.href.length)[0];
 }
 
-/** The label of the deepest nav item that matches the current route. */
-export function currentSectionLabel(groups: NavGroup[], pathname: string) {
-  const match = currentSectionItem(groups, pathname)?.label;
-  if (match) return match === 'Dashboard' ? 'Overview' : match;
-  if (pathname.startsWith('/assistant')) return 'Assistant';
-  if (pathname.startsWith('/profile')) return 'Profile';
-  return 'Workspace';
+export function isAdminRoute(pathname: string) {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
+export function isSettingsRoute(pathname: string) {
+  return (
+    isAdminRoute(pathname) ||
+    settingsNavGroups.some((group) => currentNavItem(group.items, pathname) !== undefined)
+  );
 }

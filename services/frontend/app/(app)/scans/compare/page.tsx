@@ -11,11 +11,15 @@ import { humanize } from '@/lib/labels';
 import { timeAgo } from '@/lib/time';
 import { SeverityBadge } from '@/components/ui/badges';
 import { Button, Card, ListBox, Select, Spinner, Table } from '@/components/ui';
-import { ArrowLeft01Icon } from 'hugeicons-react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 
 const selectTriggerCls = fieldSelectTriggerClassName;
+
+/** The API lists every CVE once per package. */
+function rowId(v: Vulnerability) {
+  return v.id ?? `${v.vuln_id}|${v.pkg_name}`;
+}
 
 function VulnTable({ vulns, emptyText }: { vulns: Vulnerability[]; emptyText: string }) {
   if (vulns.length === 0) {
@@ -34,10 +38,11 @@ function VulnTable({ vulns, emptyText }: { vulns: Vulnerability[]; emptyText: st
               <Table.Column className="text-right">CVSS</Table.Column>
             </Table.Header>
             <Table.Body>
-              {vulns.map((v, i) => (
+              {vulns.map((v) => (
                 <Table.Row
-                  key={v.id ?? i}
-                  id={v.id ?? `${v.vuln_id || 'row'}-${i}`}
+                  // React Aria rows may not change their id, so key and id must match.
+                  key={rowId(v)}
+                  id={rowId(v)}
                   className="hover:bg-muted/50"
                 >
                   <Table.Cell data-label="CVE">
@@ -97,7 +102,7 @@ function ScanSelector({
   scans: Scan[];
 }) {
   return (
-    <div className="space-y-1.5 flex-1">
+    <div className="min-w-0 flex-1 space-y-1.5">
       <label className="text-sm font-medium text-foreground">{label}</label>
       <Select
         value={value || '__none__'}
@@ -128,7 +133,6 @@ function ScanSelector({
 function ComparePageInner() {
   const workScope = useWorkScope();
   const scopeKey = workScope.kind === 'org' ? `org:${workScope.orgId}` : 'personal';
-  const router = useRouter();
   const params = useSearchParams();
   const [scanA, setScanA] = useState(params.get('a') ?? '');
   const [scanB, setScanB] = useState(params.get('b') ?? '');
@@ -218,12 +222,7 @@ function ComparePageInner() {
       <PageHeader
         title="Compare scans"
         description="See which vulnerabilities were added or resolved between two scans."
-        actions={
-          <Button onPress={() => router.push('/scans')} variant="secondary">
-            <ArrowLeft01Icon size={15} />
-            Back to scans
-          </Button>
-        }
+        breadcrumbs={[{ label: 'Scans', href: '/scans' }, { label: 'Compare' }]}
       />
 
       <Card>

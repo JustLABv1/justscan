@@ -381,7 +381,7 @@ export function OrgTokensTab({ orgId, canManage, featureDisabledReason }: OrgTok
     <Card>
       {confirmDialog}
 
-      <Card.Header className="flex-row flex-wrap items-start justify-between gap-3">
+      <Card.Header className="flex flex-row flex-wrap items-start justify-between gap-3">
         <div>
           <Card.Title>CLI and API tokens</Card.Title>
           <Card.Description>
@@ -429,14 +429,17 @@ export function OrgTokensTab({ orgId, canManage, featureDisabledReason }: OrgTok
         ) : (
           <>
             {tokens.length > 6 || query ? (
-              <SearchField name="org-token-search" variant="secondary">
+              <SearchField
+                value={query}
+                onChange={(value) => setQuery(value)}
+                name="org-token-search"
+                variant="secondary"
+              >
                 <SearchField.Group>
                   <SearchField.SearchIcon />
                   <SearchField.Input
                     aria-label="Filter tokens"
                     placeholder="Filter by token name or status..."
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
                   />
                   <SearchField.ClearButton />
                 </SearchField.Group>

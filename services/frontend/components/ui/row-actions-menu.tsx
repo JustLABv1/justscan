@@ -19,7 +19,7 @@ export function RowActionsMenu({ label, items }: { label: string; items: RowActi
     <Dropdown>
       <Dropdown.Trigger
         aria-label={label}
-        className={buttonVariants({ isIconOnly: true, variant: 'tertiary' })}
+        className={buttonVariants({ isIconOnly: true, variant: 'ghost' })}
       >
         <MoreVerticalIcon size={15} />
       </Dropdown.Trigger>
@@ -44,7 +44,9 @@ export function RowActionsMenu({ label, items }: { label: string; items: RowActi
                 {item.pending ? (
                   <Spinner aria-label="Working" color="current" size="sm" />
                 ) : item.icon ? (
-                  <span className={`shrink-0 ${item.variant === 'danger' ? 'text-destructive' : ''}`}>
+                  <span
+                    className={`shrink-0 ${item.variant === 'danger' ? 'text-destructive' : ''}`}
+                  >
                     {item.icon}
                   </span>
                 ) : null}

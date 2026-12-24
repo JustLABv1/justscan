@@ -350,7 +350,7 @@ export default function PublicHelmScanPage() {
               <StatusDot tone="success" className="size-1.5" />
               Free to use · No account needed
             </p>
-            <h1 className="bg-gradient-to-b from-foreground to-foreground/60 bg-clip-text text-3xl font-semibold tracking-tight text-transparent sm:text-5xl">
+            <h1 className="bg-gradient-to-b from-foreground to-foreground/60 bg-clip-text pb-1 text-3xl font-semibold tracking-tight text-balance text-transparent sm:text-5xl">
               Find vulnerabilities in a Helm chart
             </h1>
             <p className="mx-auto max-w-lg text-sm text-muted-foreground sm:text-base">

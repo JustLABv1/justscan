@@ -1,4 +1,5 @@
 'use client';
+import { findings as countFindings } from '@/components/scans/scan-findings';
 import {
   Button,
   DetailSheet,
@@ -196,7 +197,7 @@ const SEV_COLORS: Record<string, { bg: string; text: string; light: string }> = 
   CRITICAL: { bg: '#dc2626', text: '#fff', light: '#fef2f2' },
   HIGH: { bg: '#ea580c', text: '#fff', light: '#fff7ed' },
   MEDIUM: { bg: '#d97706', text: '#fff', light: '#fffbeb' },
-  LOW: { bg: '#2563eb', text: '#fff', light: '#eff6ff' },
+  LOW: { bg: '#64748b', text: '#fff', light: '#f1f5f9' },
   UNKNOWN: { bg: '#6b7280', text: '#fff', light: '#f9fafb' },
 };
 
@@ -205,7 +206,7 @@ const SEVERITY_DOT_COLORS: Record<string, string> = {
   CRITICAL: '#dc2626',
   HIGH: '#ea580c',
   MEDIUM: '#d97706',
-  LOW: '#2563eb',
+  LOW: '#64748b',
   UNKNOWN: '#6b7280',
 };
 const FILTER_TOGGLE_GROUPS: Array<{ label: string; rows: Array<[keyof Filters, string]> }> = [
@@ -276,7 +277,13 @@ function SevBadge({ s }: { s: string }) {
   );
 }
 
+/** Blocked, failed and unfinished scans without findings prove nothing about the image. */
+function lacksResult(scan: Scan): boolean {
+  return scan.status !== 'completed' && countFindings(scan) === 0;
+}
+
 function worstSeverity(scan: Scan): string {
+  if (lacksResult(scan)) return 'NO RESULT';
   if (scan.critical_count > 0) return 'CRITICAL';
   if (scan.high_count > 0) return 'HIGH';
   if (scan.medium_count > 0) return 'MEDIUM';
@@ -613,7 +620,7 @@ function ReportFilterControls({
         onChange={(search) => onChange({ ...f, search })}
       >
         <Label className="text-xs font-semibold text-foreground">CVE, package, or title</Label>
-        <SearchField.Group className="border-border bg-white ">
+        <SearchField.Group>
           <SearchField.SearchIcon />
           <SearchField.Input
             className="text-foreground placeholder:text-muted-foreground"
@@ -632,30 +639,10 @@ function ReportFilterControls({
         onChange={(minCvss) => onChange({ ...f, minCvss })}
       >
         <Label className="text-xs font-semibold text-foreground">Minimum CVSS</Label>
-        <NumberField.Group className="border-border bg-white text-foreground">
-          <NumberField.DecrementButton className="text-foreground hover:bg-muted">
-            <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16">
-              <path
-                d="M3 8h10"
-                fill="none"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeWidth="1.75"
-              />
-            </svg>
-          </NumberField.DecrementButton>
-          <NumberField.Input className="text-foreground" />
-          <NumberField.IncrementButton className="text-foreground hover:bg-muted">
-            <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16">
-              <path
-                d="M3 8h10M8 3v10"
-                fill="none"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeWidth="1.75"
-              />
-            </svg>
-          </NumberField.IncrementButton>
+        <NumberField.Group>
+          <NumberField.DecrementButton />
+          <NumberField.Input />
+          <NumberField.IncrementButton />
         </NumberField.Group>
       </NumberField>
 
@@ -739,11 +726,11 @@ function FilterPanel({ f, onChange }: { f: Filters; onChange: (f: Filters) => vo
 
   return (
     <>
-      <aside className="report-filter-panel print:hidden rounded-xl border border-border bg-white p-4 shadow-lg">
+      <aside className="light report-filter-panel print:hidden rounded-xl border border-border bg-white p-4 shadow-lg">
         <ReportFilterControls f={f} onChange={onChange} />
       </aside>
 
-      <div className="report-filter-trigger print:hidden">
+      <div className="light report-filter-trigger print:hidden">
         <Button className="" variant="primary" onPress={drawer.open}>
           Filters
         </Button>
@@ -756,7 +743,7 @@ function FilterPanel({ f, onChange }: { f: Filters; onChange: (f: Filters) => vo
         variant="blur"
       >
         <DetailSheet.Content size="sm">
-          <DetailSheet.Dialog aria-label="Report filters" className="min-h-0">
+          <DetailSheet.Dialog aria-label="Report filters" className="light min-h-0 text-foreground">
             <DetailSheet.Header>
               <div>
                 <DetailSheet.Heading className="font-semibold text-foreground">
@@ -781,9 +768,12 @@ function FilterPanel({ f, onChange }: { f: Filters; onChange: (f: Filters) => vo
 function ReportVulnerabilitySection({
   findings,
   filters,
+  withoutResult,
 }: {
   findings: ReportFinding[];
   filters: Filters;
+  /** Images whose scan ended without a result. */
+  withoutResult: string[];
 }) {
   return (
     <section style={{ marginBottom: 32 }}>
@@ -803,7 +793,12 @@ function ReportVulnerabilitySection({
         Vulnerabilities ({findings.length})
       </p>
 
-      {findings.length === 0 ? (
+      {withoutResult.length > 0 ? (
+        <p style={{ fontSize: 13, color: '#b45309', margin: '8px 0 12px' }}>
+          No scan result for {withoutResult.join(', ')}. Vulnerabilities there are unknown.
+        </p>
+      ) : null}
+      {findings.length === 0 && withoutResult.length > 0 ? null : findings.length === 0 ? (
         <p style={{ fontSize: 13, color: '#6b7280', fontStyle: 'italic', margin: '8px 0 20px' }}>
           No vulnerabilities match current filters.
         </p>
@@ -2285,6 +2280,15 @@ function PrintReport() {
 
   const reportFindings = buildReportFindings(data, filters);
   const totalActive = reportFindings.length;
+  const withoutResult = data
+    .filter((item) => lacksResult(item.scan))
+    .map((item) => `${item.scan.image_name}:${item.scan.image_tag}`);
+  const totalTone =
+    totalActive > 0
+      ? { background: '#fef2f2', color: '#dc2626', border: '#fca5a5' }
+      : withoutResult.length > 0
+        ? { background: '#fffbeb', color: '#b45309', border: '#fcd34d' }
+        : { background: '#dcfce7', color: '#15803d', border: '#86efac' };
   const resolvedHelmChart =
     helmChart || data.find(({ scan }) => scan.helm_chart)?.scan.helm_chart || '';
   const reportTitle = resolvedHelmChart
@@ -2414,16 +2418,18 @@ function PrintReport() {
                 </span>
                 <span
                   style={{
-                    background: totalActive === 0 ? '#dcfce7' : '#fef2f2',
-                    color: totalActive === 0 ? '#15803d' : '#dc2626',
+                    background: totalTone.background,
+                    color: totalTone.color,
                     fontWeight: 700,
                     fontSize: 13,
                     padding: '4px 12px',
                     borderRadius: 999,
-                    border: `1px solid ${totalActive === 0 ? '#86efac' : '#fca5a5'}`,
+                    border: `1px solid ${totalTone.border}`,
                   }}
                 >
-                  {totalActive} finding{totalActive !== 1 ? 's' : ''}
+                  {totalActive === 0 && withoutResult.length === data.length
+                    ? 'No result'
+                    : `${totalActive} finding${totalActive !== 1 ? 's' : ''}`}
                 </span>
               </div>
             </div>
@@ -2538,7 +2544,7 @@ function PrintReport() {
                             scan.medium_count,
                             scan.low_count,
                           ].map((n, i) => {
-                            const colors = ['#dc2626', '#ea580c', '#d97706', '#2563eb'];
+                            const colors = ['#dc2626', '#ea580c', '#d97706', '#64748b'];
                             return (
                               <td
                                 key={i}
@@ -2552,7 +2558,7 @@ function PrintReport() {
                                   fontSize: 12,
                                 }}
                               >
-                                {n}
+                                {lacksResult(scan) ? '–' : n}
                               </td>
                             );
                           })}
@@ -2564,7 +2570,11 @@ function PrintReport() {
               </div>
             )}
 
-            <ReportVulnerabilitySection findings={reportFindings} filters={filters} />
+            <ReportVulnerabilitySection
+              findings={reportFindings}
+              filters={filters}
+              withoutResult={withoutResult}
+            />
 
             {/* Per-scan sections */}
             {data.map((d, i) => (

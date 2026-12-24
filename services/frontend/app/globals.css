@@ -1,7 +1,6 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
 @import './ui-theme.css';
-@import './app-shell.css';
 @import 'tw-animate-css';
 @import '@xyflow/react/dist/style.css';
 @import './auth-aurora.css';

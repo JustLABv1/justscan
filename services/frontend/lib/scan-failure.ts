@@ -32,10 +32,10 @@ export function getScanFailurePresentation(
     normalizedMessage.includes('insufficient_scope')
   ) {
     return {
-      title: 'Registry access denied',
-      description: `The scanner could not access ${image}.`,
+      title: 'Image not found or access denied',
+      description: `The registry refused access to ${image}. Registries answer this way for both missing and private images.`,
       guidance:
-        'Verify that the registry credentials are valid and have permission to pull this image.',
+        'Check the image name and tag. If the image is private, choose a registry with credentials that can pull it.',
     };
   }
 

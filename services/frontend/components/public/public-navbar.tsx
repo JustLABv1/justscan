@@ -17,6 +17,8 @@ export function useIsLoggedIn() {
   );
 }
 
+const subscribeToNothing = () => () => {};
+
 /**
  * Sticky top bar for public and shared pages: logo, page title, theme toggle,
  * and sign-in (or a link back to the app for signed-in people). Page actions
@@ -24,7 +26,13 @@ export function useIsLoggedIn() {
  */
 export function PublicNavbar({ title, homeHref = '/' }: { title?: string; homeHref?: string }) {
   const { resolvedTheme, setTheme } = useTheme();
-  const isDark = resolvedTheme === 'dark';
+  // The server cannot know the stored theme; reading it before hydration ends is a mismatch.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false
+  );
+  const isDark = hydrated && resolvedTheme === 'dark';
   const isLoggedIn = useIsLoggedIn();
 
   return (

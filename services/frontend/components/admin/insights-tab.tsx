@@ -303,7 +303,7 @@ function ApiLogs() {
           <Disclosure.Content>
             <Disclosure.Body className="mt-3 grid gap-3 border-t border-border pt-3 sm:grid-cols-2 xl:grid-cols-3">
               <TextField value={filters.user} onChange={(user) => updateFilter({ user })}>
-                <Label className="mb-1.5 text-xs font-medium text-muted-foreground">User</Label>
+                <Label className="text-xs font-medium text-muted-foreground">User</Label>
                 <Input variant="secondary" placeholder="Username or email" />
               </TextField>
               <AdminDateRangeField

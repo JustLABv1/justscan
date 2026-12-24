@@ -16,9 +16,9 @@ import {
   fieldSelectTriggerClassName,
   fieldTextAreaClassName,
 } from '@/components/ui/form-styles';
+import { ListPanel, ListToolbar } from '@/components/ui/list-panel';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
-import { SurfaceIcon } from '@/components/ui/surface-icon';
 import { useOrgDirectory } from '@/hooks/use-org-name-map';
 import { useWorkScope } from '@/hooks/use-work-scope';
 import {
@@ -773,7 +773,7 @@ export default function StatusPagesPage() {
     <PageContainer>
       <PageHeader
         title="Status pages"
-        description="Publish current image-tag health internally or externally."
+        description="Share the current health of selected images with people inside or outside the team."
         actions={
           <Button onPress={openCreate} isDisabled={!canMutateActiveScope}>
             <PlusSignIcon size={15} /> New status page
@@ -797,47 +797,49 @@ export default function StatusPagesPage() {
             }
             description="Create one to publish current image-tag health for a curated or global set of workloads."
             icon={<EyeIcon size={28} />}
+            framed
             title="No status pages yet"
             steps={['Choose tags or images to include', 'Pick who can see it', 'Share the link']}
           />
         )
       ) : (
-        <div className="space-y-4">
+        <ListPanel>
           {showFilters ? (
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <FilterChips
-                label="Status page visibility"
-                onSelect={(id) => setVisibilityFilter(id as 'all' | StatusPage['visibility'])}
-                items={[{ id: 'all', label: 'All' }, ...visibilityOptions].map((option) => ({
-                  id: option.id,
-                  label: option.label,
-                  count:
-                    option.id === 'all'
-                      ? pages.length
-                      : pages.filter((page) => page.visibility === option.id).length,
-                  active: visibilityFilter === option.id,
-                }))}
-              />
-              <SearchField
-                name="status-pages-search"
-                aria-label="Search status pages"
-                variant="secondary"
-                className="w-full sm:ml-auto sm:max-w-xs"
-              >
-                <SearchField.Group>
-                  <SearchField.SearchIcon />
-                  <SearchField.Input
-                    value={searchQuery}
-                    onChange={(event) => setSearchQuery(event.target.value)}
-                    placeholder="Search status pages..."
-                  />
-                  <SearchField.ClearButton />
-                </SearchField.Group>
-              </SearchField>
-            </div>
+            <ListToolbar
+              search={
+                <SearchField
+                  value={searchQuery}
+                  onChange={(value) => setSearchQuery(value)}
+                  name="status-pages-search"
+                  aria-label="Search status pages"
+                  variant="secondary"
+                >
+                  <SearchField.Group>
+                    <SearchField.SearchIcon />
+                    <SearchField.Input placeholder="Search status pages..." />
+                    <SearchField.ClearButton />
+                  </SearchField.Group>
+                </SearchField>
+              }
+              filters={
+                <FilterChips
+                  label="Status page visibility"
+                  onSelect={(id) => setVisibilityFilter(id as 'all' | StatusPage['visibility'])}
+                  items={[{ id: 'all', label: 'All' }, ...visibilityOptions].map((option) => ({
+                    id: option.id,
+                    label: option.label,
+                    count:
+                      option.id === 'all'
+                        ? pages.length
+                        : pages.filter((page) => page.visibility === option.id).length,
+                    active: visibilityFilter === option.id,
+                  }))}
+                />
+              }
+            />
           ) : null}
           {filteredPages.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 rounded-xl px-4 py-10 text-center ring-1 ring-foreground/10">
+            <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
               <p className="text-sm text-muted-foreground">No status pages match these filters.</p>
               <Button
                 size="sm"
@@ -857,19 +859,7 @@ export default function StatusPagesPage() {
                 return (
                   <ResourceGrid.Card
                     key={page.id}
-                    media={
-                      <SurfaceIcon
-                        icon={<EyeIcon size={18} />}
-                        size="md"
-                        tone={
-                          page.visibility === 'public'
-                            ? 'success'
-                            : page.visibility === 'authenticated'
-                              ? 'accent'
-                              : 'default'
-                        }
-                      />
-                    }
+                    media={<EyeIcon size={18} className="text-muted-foreground" />}
                     title={page.name}
                     description={
                       <span title={`${origin}${path}`} className="font-mono text-xs">
@@ -943,7 +933,7 @@ export default function StatusPagesPage() {
               })}
             </ResourceGrid>
           )}
-        </div>
+        </ListPanel>
       )}
 
       <DetailSheet state={modal}>
@@ -1005,7 +995,7 @@ export default function StatusPagesPage() {
                           <Input
                             id="status-page-field-1"
                             className={`${fieldCls} ${detailsErrors.name ? ' border-danger' : ''}`}
-                            placeholder="Production Containers"
+                            placeholder="Production containers"
                             value={name}
                             onChange={(event) => {
                               setName(event.target.value);
@@ -1245,14 +1235,15 @@ export default function StatusPagesPage() {
                         </StatusTag>
                       </div>
 
-                      <SearchField className={fieldCls} variant="secondary">
+                      <SearchField
+                        value={gitRepositoryQuery}
+                        onChange={(value) => setGitRepositoryQuery(value)}
+                        className={fieldCls}
+                        variant="secondary"
+                      >
                         <SearchField.Group>
                           <SearchField.SearchIcon />
-                          <SearchField.Input
-                            value={gitRepositoryQuery}
-                            onChange={(event) => setGitRepositoryQuery(event.target.value)}
-                            placeholder="Search repositories"
-                          />
+                          <SearchField.Input placeholder="Search repositories" />
                           <SearchField.ClearButton />
                         </SearchField.Group>
                       </SearchField>
@@ -1447,7 +1438,7 @@ export default function StatusPagesPage() {
                             <div className="flex flex-wrap items-start justify-between gap-3">
                               <div>
                                 <p className="text-sm font-semibold text-foreground">
-                                  Exact Image Tags
+                                  Exact image tags
                                 </p>
                                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                                   Pick individual `image:tag` entries for a tightly curated page.
@@ -1537,7 +1528,7 @@ export default function StatusPagesPage() {
                             <div className="flex flex-wrap items-start justify-between gap-3">
                               <div>
                                 <p className="text-sm font-semibold text-foreground">
-                                  Regex Include Patterns
+                                  Regex include patterns
                                 </p>
                                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                                   One RE2-compatible regex per line. Patterns match against
@@ -1703,7 +1694,7 @@ export default function StatusPagesPage() {
                               className="w-full"
                               placeholder="Select a banner level"
                             >
-                              <Label className={fieldLabelCls}>Banner Level</Label>
+                              <Label className={fieldLabelCls}>Banner level</Label>
                               <Select.Trigger className={selectTriggerCls + ' '}>
                                 <Select.Value />
                                 <Select.Indicator />

@@ -115,7 +115,7 @@ export function OrgTeamTab({
 
   return (
     <Card>
-      <Card.Header className="flex-row flex-wrap items-start justify-between gap-3">
+      <Card.Header className="flex flex-row flex-wrap items-start justify-between gap-3">
         <div>
           <Card.Title>Members</Card.Title>
           <Card.Description>{membersLoading ? 'Loading members…' : memberSummary}</Card.Description>
@@ -151,14 +151,17 @@ export function OrgTeamTab({
         ) : (
           <>
             {showSearch ? (
-              <SearchField name="org-members-search" variant="secondary">
+              <SearchField
+                value={memberSearch}
+                onChange={(value) => setMemberSearch(value)}
+                name="org-members-search"
+                variant="secondary"
+              >
                 <SearchField.Group>
                   <SearchField.SearchIcon />
                   <SearchField.Input
                     aria-label="Search members"
                     placeholder="Search members by name, email, or role..."
-                    value={memberSearch}
-                    onChange={(event) => setMemberSearch(event.target.value)}
                   />
                   <SearchField.ClearButton />
                 </SearchField.Group>

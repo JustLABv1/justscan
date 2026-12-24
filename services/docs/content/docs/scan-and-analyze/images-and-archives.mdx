@@ -18,8 +18,20 @@ justscan scan --archive ./team-api.tar --name team-api --tag ci
 
 Archives must be `.tar`, `.tar.gz`, or `.tgz` and can be up to 5 GiB. Use a pipeline-scoped organization token for unattended work; see [CLI profile and authentication](/integrations/cli#configure-a-profile).
 
+## Start a scan in the web app
+
+Enter an image such as `nginx:latest` in **Scan an image** on the dashboard or the **Scans** page and press **Scan**. JustScan opens the scan and shows its progress. If the host in the image name matches one of your registries, its credentials are used.
+
+Select **More options** to upload an archive, choose a registry or Artifactory Xray, set a platform, or scan several images at once. The image you typed is carried over.
+
 ## Browse scan history
 
-On **Scans**, expand an image row to see its tags, then expand a tag to see individual scan runs. Status, vulnerability counts, and scan timestamps stay aligned in the same table. Select a run to open its findings and SBOM.
+**Scans** lists the latest result of every image tag, one row per tag. Select a row to open its findings. The columns show the number of findings per severity; **Total** includes findings with unknown severity. A status appears only when the latest scan is not completed.
 
-The page filters select matching images. Expanding an image shows all its tags and history, including runs outside the current image filters. Tags and runs load on demand; use **Load more** for additional results or **Collapse all** to return to the image overview. Existing image and scan detail links remain available.
+Search by image or tag, narrow the list with the filters, and sort by newest scan, highest risk, image name, or number of scans. Running scans stay at the top. The menu at the end of a row opens all tags of the image or deletes the tag and its scans.
+
+Use the history icon in a row to see all its runs, including those outside the current filters. With two completed runs, the panel compares finding counts by severity. With three or more, the chart shows up to 20 completed runs from the loaded history, oldest first. Each bar shows the total and its severity breakdown. Select a bar to open that scan. Select **Load more** for older runs.
+
+On the image detail page, use the checkboxes to compare the latest completed runs for two tags. You can also select an older run in a tag’s history, close the panel, and select a run from another tag. The action menus let you delete a single run, a tag’s history, or the entire image.
+
+Open **Scan history** to search and filter individual runs across images, newest first. Select a run to inspect its findings and SBOM. In either history view, select two completed runs and choose **Compare**. The older run is the baseline.

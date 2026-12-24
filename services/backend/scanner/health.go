@@ -83,7 +83,7 @@ func GetHealthReport(ctx context.Context) HealthReport {
 		worker.JavaDBDownloadedAt = info.JavaDB.DownloadedAt
 		worker.JavaDBAgeHours = ageHours(now, info.JavaDB.DownloadedAt)
 
-		if shouldRefreshDatabases(info) {
+		if trivyDatabaseOutdated(trivyVulnerabilityDB, info.VulnerabilityDB, now) || trivyDatabaseOutdated(trivyJavaDB, info.JavaDB, now) {
 			worker.Status = "stale"
 			report.StaleWorkers++
 		} else {

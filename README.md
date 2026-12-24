@@ -178,7 +178,7 @@ If you plan to use OIDC, configure it before first login using the section below
 | `scanner.xray_warmup_timeout_seconds`  | Deadline for Xray image preparation and Artifactory cache warming                                   | `600`                            |
 | `scanner.xray_provider_timeout_seconds`| Deadline for each Xray status or summary wait                                                       | `900`                            |
 | `scanner.xray_timeout_seconds`         | Overall deadline for an Xray scan after a worker claims it                                          | `3600`                           |
-| `scanner.db_max_age_hours`             | Maximum age of each Trivy DB before JustScan refreshes it automatically                             | `24`                             |
+| `scanner.db_max_age_hours`             | Maximum age of the shared Trivy and Grype databases before JustScan refreshes them                  | `24`                             |
 | `scanner.scan_cache_cleanup_hours`     | Interval for removing retained Trivy image-analysis caches; `0` disables the cleanup job           | `24`                             |
 | `scanner.enable_osv_java_augmentation` | Query the free OSV API for additional Maven/Java advisories and merge them into scan results        | `true`                           |
 | `encryption.key`                       | Key for encrypting registry credentials at rest. Should be a 32-char string.                        | `""`                             |
@@ -403,7 +403,7 @@ docker compose up -d
 
 The compose file starts PostgreSQL, the backend, and the frontend together.
 
-When running from the default Trivy-enabled Docker images, JustScan refreshes Trivy's vulnerability DB and Java DB on container startup and again before scans whenever the cached DBs exceed `scanner.db_max_age_hours`. The cache is stored under `/app/data/trivy-cache`, so it survives container restarts when `/app/data` is persisted. To keep this persistent volume bounded, JustScan clears Trivy's retained image-analysis cache at startup and every `scanner.scan_cache_cleanup_hours` (24 by default); vulnerability and Java databases are retained. Set the interval to `0` only when an external cleanup policy is in place.
+When running from the default Trivy-enabled Docker images, JustScan checks Trivy's vulnerability DB and Java DB at startup, every hour, and before scans, and refreshes them when they exceed `scanner.db_max_age_hours`. All workers share one copy under `/app/data/trivy-cache/shared`, so the size does not depend on `scanner.concurrency`, and it survives container restarts when `/app/data` is persisted. An outdated copy is deleted after the new one is in use. To keep this persistent volume bounded, JustScan also clears Trivy's retained image-analysis cache at startup and every `scanner.scan_cache_cleanup_hours` (24 by default); the shared databases are retained. Set the interval to `0` only when an external cleanup policy is in place.
 
 For Artifactory Xray-only Compose deployments, use the scannerless backend image by setting `JUSTSCAN_BACKEND_IMAGE_PREFIX=backend-minimal` plus `BACKEND_SCANNER_ENABLE_TRIVY=false` and `BACKEND_SCANNER_ENABLE_GRYPE=false` in `.env`. Keep the default `backend` image if any registry should run local Trivy scans.
 

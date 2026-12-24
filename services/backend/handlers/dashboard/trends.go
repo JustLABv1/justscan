@@ -84,9 +84,11 @@ func GetTrends(db *bun.DB) gin.HandlerFunc {
 			isAdmin,
 			accessibleOrgIDs,
 		)
+		// A blocked scan counts as blocked, also when its findings break an
+		// organization policy: every scan belongs to exactly one outcome.
+		orgPolicyFailure = "(" + orgPolicyFailure + ") AND COALESCE(external_status, '') <> '" + models.ScanExternalStatusBlockedByXrayPolicy + "'"
 		completedArgs := append([]interface{}{models.ScanStatusCompleted, models.ScanExternalStatusBlockedByXrayPolicy}, orgPolicyFailureArgs...)
 		failedArgs := append([]interface{}{models.ScanStatusFailed, models.ScanExternalStatusBlockedByXrayPolicy}, orgPolicyFailureArgs...)
-		policyBlockedArgs := append([]interface{}{models.ScanExternalStatusBlockedByXrayPolicy}, orgPolicyFailureArgs...)
 		runningArgs := append([]interface{}{models.ScanStatusRunning}, orgPolicyFailureArgs...)
 		pendingArgs := append([]interface{}{models.ScanStatusPending}, orgPolicyFailureArgs...)
 		cancelledArgs := append([]interface{}{models.ScanStatusCancelled}, orgPolicyFailureArgs...)
@@ -100,7 +102,7 @@ func GetTrends(db *bun.DB) gin.HandlerFunc {
 			ColumnExpr("COUNT(*) AS total").
 			ColumnExpr("SUM(CASE WHEN status = ? AND COALESCE(external_status, '') <> ? AND NOT ("+orgPolicyFailure+") THEN 1 ELSE 0 END) AS completed", completedArgs...).
 			ColumnExpr("SUM(CASE WHEN status = ? AND COALESCE(external_status, '') <> ? AND NOT ("+orgPolicyFailure+") THEN 1 ELSE 0 END) AS failed", failedArgs...).
-			ColumnExpr("SUM(CASE WHEN external_status = ? AND NOT ("+orgPolicyFailure+") THEN 1 ELSE 0 END) AS policy_blocked", policyBlockedArgs...).
+			ColumnExpr("SUM(CASE WHEN external_status = ? THEN 1 ELSE 0 END) AS policy_blocked", models.ScanExternalStatusBlockedByXrayPolicy).
 			ColumnExpr("SUM(CASE WHEN status = ? AND NOT ("+orgPolicyFailure+") THEN 1 ELSE 0 END) AS running", runningArgs...).
 			ColumnExpr("SUM(CASE WHEN status = ? AND NOT ("+orgPolicyFailure+") THEN 1 ELSE 0 END) AS pending", pendingArgs...).
 			ColumnExpr("SUM(CASE WHEN status = ? AND NOT ("+orgPolicyFailure+") THEN 1 ELSE 0 END) AS cancelled", cancelledArgs...)

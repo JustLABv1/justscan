@@ -1,6 +1,5 @@
 'use client';
 
-import { NavRail } from '@/components/panelui/nav-rail';
 import {
   clearToken,
   clearUser,
@@ -14,8 +13,8 @@ import {
   OrgInvite,
   setWorkScope,
   updateWorkspaceTourState,
-  WorkScope,
 } from '@/lib/api';
+import { useWorkScope } from '@/hooks/use-work-scope';
 import { usePathname, useRouter } from 'next/navigation';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 
@@ -23,22 +22,19 @@ import {
   AIContextBridgeProvider,
   useAIContextBridge,
 } from '@/components/assistant/ai-context-bridge';
-import { PageHeaderSlotsProvider, SectionIconContext } from '@/components/ui/page-header-slots';
 import { ToastProvider } from '@/components/toast';
 import {
   adminEntryGroup,
   adminNavGroups,
-  currentSectionItem,
-  currentSectionLabel,
-  workspaceNavGroups,
-  type NavGroup,
+  isAdminRoute as matchesAdminRoute,
+  isSettingsRoute,
+  SETTINGS_HOME,
+  settingsNavGroups,
 } from '@/components/shell/nav-config';
-import {
-  ShellActivityCenter,
-  ShellNavigation,
-  type ShellUser,
-} from '@/components/shell/shell-navigation';
-import { ShellTopbar } from '@/components/shell/shell-topbar';
+import { SettingsNavigation } from '@/components/shell/settings-navigation';
+import { ShellHeader, type ShellUser } from '@/components/shell/shell-header';
+import { ArrowLeft } from 'lucide-react';
+import Link from 'next/link';
 
 const LazyWorkspaceTourProvider = lazy(() =>
   import('@/components/workspace-tour').then((module) => ({
@@ -72,54 +68,32 @@ function DeferredWorkspaceTourProvider(props: WorkspaceTourProviderProps) {
 interface AppShellProps {
   children: React.ReactNode;
   initialUser: ShellUser;
-  /** Read from the `sidebar_collapsed` cookie on the server, so the rail renders folded from the first paint. */
-  initialCollapsed?: boolean;
 }
 
-const SIDEBAR_COOKIE = 'sidebar_collapsed';
-
-function persistCollapsed(next: boolean) {
-  localStorage.setItem(SIDEBAR_COOKIE, String(next));
-  document.cookie = `${SIDEBAR_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
-}
-
-export function AppShell({ children, initialUser, initialCollapsed = false }: AppShellProps) {
+export function AppShell({ children, initialUser }: AppShellProps) {
   return (
     <AIContextBridgeProvider>
-      <PageHeaderSlotsProvider>
-        <AppShellInner initialUser={initialUser} initialCollapsed={initialCollapsed}>
-          {children}
-        </AppShellInner>
-      </PageHeaderSlotsProvider>
+      <AppShellInner initialUser={initialUser}>{children}</AppShellInner>
     </AIContextBridgeProvider>
   );
 }
 
-function AppShellInner({ children, initialUser, initialCollapsed = false }: AppShellProps) {
+function AppShellInner({ children, initialUser }: AppShellProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { setRouteContext } = useAIContextBridge();
-  const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
+  const isAdminRoute = matchesAdminRoute(pathname);
   const isAssistantRoute = pathname.startsWith('/assistant');
   const [user, setUser] = useState(initialUser);
-  const [collapsed, setCollapsed] = useState(initialCollapsed);
-  const [manageOpen, setManageOpen] = useState(false);
-  const collapsedRef = useRef(initialCollapsed);
   const [mounted, setMounted] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [contentScrolled, setContentScrolled] = useState(false);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [pendingInvites, setPendingInvites] = useState<OrgInvite[]>([]);
-  const [pendingInviteCount, setPendingInviteCount] = useState(0);
-  const [workScope, setWorkScopeState] = useState<WorkScope>(() => getWorkScope());
+  const workScope = useWorkScope();
   const [workspaceTourCompleted, setWorkspaceTourCompleted] = useState(true);
   const [workspaceTourPendingStart, setWorkspaceTourPendingStart] = useState(false);
   const [workspaceTourStartSignal, setWorkspaceTourStartSignal] = useState(0);
   const workspaceTourStateSavedRef = useRef(false);
-  const sidebarExpandedForTourRef = useRef(false);
-  const [activityTriggerContainer, setActivityTriggerContainer] = useState<HTMLDivElement | null>(
-    null
-  );
   const [orgRefreshVersion, setOrgRefreshVersion] = useState(0);
   const [aiEnabled, setAIEnabled] = useState<boolean | null>(null);
 
@@ -149,23 +123,6 @@ function AppShellInner({ children, initialUser, initialCollapsed = false }: AppS
   }, [initialUser, pathname]);
 
   useEffect(() => {
-    if (localStorage.getItem('sidebar_manage_open') === 'true') {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setManageOpen(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    // One-time migration for sessions that only stored the choice in localStorage.
-    if (!initialCollapsed && localStorage.getItem(SIDEBAR_COOKIE) === 'true') {
-      collapsedRef.current = true;
-      persistCollapsed(true);
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setCollapsed(true);
-    }
-  }, [initialCollapsed]);
-
-  useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setMounted(true);
   }, []);
@@ -185,11 +142,6 @@ function AppShellInner({ children, initialUser, initialCollapsed = false }: AppS
         }
         setWorkspaceTourCompleted(state.completed);
         if (!state.completed) {
-          if (collapsedRef.current) {
-            sidebarExpandedForTourRef.current = true;
-            collapsedRef.current = false;
-            setCollapsed(false);
-          }
           setWorkspaceTourPendingStart(true);
         }
       })
@@ -238,20 +190,6 @@ function AppShellInner({ children, initialUser, initialCollapsed = false }: AppS
   }, []);
 
   useEffect(() => {
-    function handleScopeChanged(event: Event) {
-      const detail = (event as CustomEvent<WorkScope>).detail;
-      setWorkScopeState(detail ?? getWorkScope());
-    }
-
-    window.addEventListener('justscan-work-scope-changed', handleScopeChanged as EventListener);
-    return () =>
-      window.removeEventListener(
-        'justscan-work-scope-changed',
-        handleScopeChanged as EventListener
-      );
-  }, []);
-
-  useEffect(() => {
     function handleOrgMembershipChanged() {
       setOrgRefreshVersion((current) => current + 1);
     }
@@ -290,7 +228,6 @@ function AppShellInner({ children, initialUser, initialCollapsed = false }: AppS
         const nextInvites = invitesResult.status === 'fulfilled' ? invitesResult.value : [];
         setOrgs(nextOrgs);
         setPendingInvites(nextInvites);
-        setPendingInviteCount(nextInvites.length);
         const current = getWorkScope();
         if (current.kind !== 'org') {
           return;
@@ -307,15 +244,8 @@ function AppShellInner({ children, initialUser, initialCollapsed = false }: AppS
       .catch(() => {
         setOrgs([]);
         setPendingInvites([]);
-        setPendingInviteCount(0);
       });
   }, [orgRefreshVersion, pathname]);
-
-  function handleCollapsedChange(next: boolean) {
-    collapsedRef.current = next;
-    setCollapsed(next);
-    persistCollapsed(next);
-  }
 
   function handleLogout() {
     clearToken();
@@ -325,29 +255,19 @@ function AppShellInner({ children, initialUser, initialCollapsed = false }: AppS
 
   function handleScopeChange(value: string) {
     if (value === 'personal') {
-      const nextScope: WorkScope = { kind: 'personal' };
-      setWorkScopeState(nextScope);
-      setWorkScope(nextScope);
+      setWorkScope({ kind: 'personal' });
       return;
     }
 
     const matchedOrg = orgs.find((org) => org.id === value);
     if (!matchedOrg) return;
 
-    const nextScope: WorkScope = { kind: 'org', orgId: matchedOrg.id, orgName: matchedOrg.name };
-    setWorkScopeState(nextScope);
-    setWorkScope(nextScope);
+    setWorkScope({ kind: 'org', orgId: matchedOrg.id, orgName: matchedOrg.name });
   }
 
   function handleWorkspaceTourFinished() {
     if (workspaceTourStateSavedRef.current) {
       return;
-    }
-
-    if (sidebarExpandedForTourRef.current) {
-      sidebarExpandedForTourRef.current = false;
-      collapsedRef.current = true;
-      setCollapsed(true);
     }
 
     workspaceTourStateSavedRef.current = true;
@@ -359,11 +279,6 @@ function AppShellInner({ children, initialUser, initialCollapsed = false }: AppS
 
   function handleRetakeWorkspaceTour() {
     workspaceTourStateSavedRef.current = false;
-    if (collapsedRef.current) {
-      sidebarExpandedForTourRef.current = true;
-      collapsedRef.current = false;
-      setCollapsed(false);
-    }
     setWorkspaceTourCompleted(false);
     setWorkspaceTourPendingStart(true);
     void updateWorkspaceTourState(false).catch(() => {
@@ -373,11 +288,10 @@ function AppShellInner({ children, initialUser, initialCollapsed = false }: AppS
 
   const scopeLabel =
     workScope.kind === 'org' ? (workScope.orgName ?? 'Organization') : 'Personal workspace';
-  const workspaceTitle = `Workspace: ${scopeLabel}`;
-  const navigationGroups: NavGroup[] = isAdminRoute
+  const settingsRoute = isSettingsRoute(pathname);
+  const settingsGroups = isAdminRoute
     ? adminNavGroups
-    : [...workspaceNavGroups, ...(user?.role === 'admin' ? [adminEntryGroup] : [])];
-  const SectionIcon = currentSectionItem(navigationGroups, pathname)?.Icon;
+    : [...settingsNavGroups, ...(user?.role === 'admin' ? [adminEntryGroup] : [])];
 
   return (
     <DeferredWorkspaceTourProvider
@@ -391,71 +305,62 @@ function AppShellInner({ children, initialUser, initialCollapsed = false }: AppS
             <LazySearchModal onClose={() => setSearchOpen(false)} />
           </Suspense>
         ) : null}
-        <NavRail.Provider
-          collapsed={collapsed}
-          onCollapsedChange={handleCollapsedChange}
-          mobileBreakpoint="48rem"
-          className="h-dvh min-h-0"
-        >
-          <div
-            id="tour-main-shell"
-            data-collapsed={collapsed}
-            className="app-shell relative flex h-dvh w-full overflow-hidden"
+        <div id="tour-main-shell" className="flex h-dvh w-full flex-col overflow-hidden">
+          <a
+            href="#main-content"
+            className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground focus:not-sr-only focus:absolute focus:left-3 focus:top-3"
           >
-            <ShellNavigation
-              user={user}
-              pathname={pathname}
-              navigationGroups={navigationGroups}
-              isAdminRoute={isAdminRoute}
-              aiEnabled={aiEnabled === true}
-              scopeLabel={scopeLabel}
-              workspaceTitle={workspaceTitle}
-              workScope={workScope}
-              orgs={orgs}
-              pendingInvites={pendingInvites}
-              pendingInviteCount={pendingInviteCount}
-              manageOpen={manageOpen}
-              onManageChange={(open) => {
-                setManageOpen(open);
-                localStorage.setItem('sidebar_manage_open', String(open));
-              }}
-              onScopeChange={handleScopeChange}
-              onSearch={() => setSearchOpen(true)}
-              onLogout={handleLogout}
-              onRetakeTour={handleRetakeWorkspaceTour}
-              activityRef={setActivityTriggerContainer}
-            />
-
-            <NavRail.Inset
-              render={<div />}
-              className="shell-content min-h-0 overflow-hidden rounded-none ring-0 md:m-2 md:rounded-xl"
-            >
-              <ShellTopbar
-                user={user}
-                section={currentSectionLabel(navigationGroups, pathname)}
-                scrolled={contentScrolled}
-                onSearch={() => setSearchOpen(true)}
-                onLogout={handleLogout}
-                onRetakeTour={handleRetakeWorkspaceTour}
-              />
-              <main
-                onScroll={(event) => setContentScrolled(event.currentTarget.scrollTop > 0)}
-                className={`min-h-0 flex-1 overflow-x-hidden ${
-                  isAssistantRoute ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
-                }`}
-              >
-                <div className={isAssistantRoute ? 'min-h-0 flex-1 overflow-hidden' : ''}>
-                  <SectionIconContext.Provider
-                    value={SectionIcon ? <SectionIcon size={20} aria-hidden /> : null}
-                  >
-                    {children}
-                  </SectionIconContext.Provider>
-                </div>
-              </main>
-            </NavRail.Inset>
-          </div>
-          <ShellActivityCenter triggerContainer={activityTriggerContainer} collapsed={collapsed} />
-        </NavRail.Provider>
+            Skip to content
+          </a>
+          <ShellHeader
+            user={user}
+            pathname={pathname}
+            aiEnabled={aiEnabled === true}
+            settingsGroups={settingsGroups}
+            scopeLabel={scopeLabel}
+            workScope={workScope}
+            orgs={orgs}
+            pendingInvites={pendingInvites}
+            onScopeChange={handleScopeChange}
+            onSearch={() => setSearchOpen(true)}
+            onLogout={handleLogout}
+            onRetakeTour={handleRetakeWorkspaceTour}
+          />
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className={`min-h-0 flex-1 overflow-x-hidden outline-none ${
+              isAssistantRoute ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
+            }`}
+          >
+            {isAssistantRoute ? (
+              <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+            ) : (
+              <div className="mx-auto flex w-full max-w-[110rem]">
+                {settingsRoute ? (
+                  <aside className="sticky top-0 hidden max-h-[calc(100dvh-3.5rem)] w-60 shrink-0 self-start overflow-y-auto py-6 pl-3.5 lg:block">
+                    {isAdminRoute ? (
+                      <Link
+                        href={SETTINGS_HOME}
+                        className="mb-4 flex h-8 items-center gap-2 rounded-md px-2.5 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <ArrowLeft aria-hidden className="size-4" />
+                        Back to settings
+                      </Link>
+                    ) : null}
+                    <SettingsNavigation
+                      label={isAdminRoute ? 'Administration' : 'Settings'}
+                      groups={settingsGroups}
+                      pathname={pathname}
+                      pendingInviteCount={pendingInvites.length}
+                    />
+                  </aside>
+                ) : null}
+                <div className="min-w-0 flex-1">{children}</div>
+              </div>
+            )}
+          </main>
+        </div>
         {!isAssistantRoute && !isAdminRoute && aiEnabled === true ? (
           <Suspense fallback={null}>
             <LazyFloatingAIChat />

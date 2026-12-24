@@ -10,7 +10,7 @@ type WorkspaceOption = { id: string; name: string };
 type InviteOption = { id: string; org_name?: string | null };
 
 /**
- * Shows the active workspace and lets you switch to another one, or review a
+ * Shows the active workspace in the header and lets you switch to another one, or review a
  * pending invitation. Built on PanelUI's Menu and Avatar.
  */
 export function WorkspaceSwitcher({
@@ -18,7 +18,6 @@ export function WorkspaceSwitcher({
   scopeValue,
   orgs,
   invites,
-  collapsed = false,
   onScopeChange,
   onReviewInvite,
   id,
@@ -29,13 +28,11 @@ export function WorkspaceSwitcher({
   scopeValue: string;
   orgs: WorkspaceOption[];
   invites: InviteOption[];
-  collapsed?: boolean;
   onScopeChange: (value: string) => void;
   onReviewInvite: () => void;
   id?: string;
   className?: string;
 }) {
-  // Inside the mobile drawer (a modal) the menu must render within its focus scope.
   const inviteLabel =
     invites.length > 0
       ? `, ${invites.length} pending organization invite${invites.length === 1 ? '' : 's'}`
@@ -46,34 +43,18 @@ export function WorkspaceSwitcher({
       <Menu.Trigger
         id={id}
         aria-label={`Workspace: ${scopeLabel}${inviteLabel}`}
-        title={collapsed ? `Workspace: ${scopeLabel}` : undefined}
+        title={`Workspace: ${scopeLabel}`}
         className={cn(
-          'flex min-w-0 items-center rounded-[10px] text-left outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-          collapsed
-            ? 'relative h-10 w-full justify-center hover:bg-foreground/[0.05]'
-            : // A raised tile in the rail, so the switcher reads as a control
-              // rather than as a row of the navigation below it.
-              'w-full gap-2.5 bg-background/70 p-2 ring-1 ring-foreground/[0.06] ring-inset hover:bg-background dark:bg-foreground/[0.04] dark:ring-foreground/[0.08] dark:hover:bg-foreground/[0.07]',
+          'flex h-9 min-w-0 max-w-44 items-center gap-2 rounded-md px-1.5 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
           className
         )}
       >
-        <Avatar name={scopeLabel} shape="square" size="sm" />
-        {collapsed ? (
-          invites.length > 0 ? (
-            <StatusDot tone="warning" className="absolute right-1 top-1" />
-          ) : null
-        ) : (
-          <>
-            <span className="min-w-0 flex-1">
-              <span className="block text-xs font-medium text-muted-foreground">Workspace</span>
-              <span className="block truncate text-sm font-medium text-foreground">
-                {scopeLabel}
-              </span>
-            </span>
-            {invites.length > 0 ? <StatusDot tone="warning" /> : null}
-            <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          </>
-        )}
+        <Avatar name={scopeLabel} shape="square" size="xs" />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground max-sm:sr-only">
+          {scopeLabel}
+        </span>
+        {invites.length > 0 ? <StatusDot tone="warning" /> : null}
+        <ChevronsUpDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       </Menu.Trigger>
       <Menu.Content className="min-w-60">
         <Menu.RadioGroup value={scopeValue} onValueChange={(value) => onScopeChange(String(value))}>

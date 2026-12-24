@@ -2,7 +2,6 @@
 
 import {
   Button,
-  Card,
   Description,
   Label,
   ListBox,
@@ -31,9 +30,9 @@ import { FormField } from '@/components/ui/form-field';
 import { LoadableCollectionState } from '@/components/ui/loadable-collection-state';
 import { FilterChips } from '@/components/ui/filter-chips';
 import { StatusLabel } from '@/components/ui/status-dot';
+import { ListPanel, ListToolbar } from '@/components/ui/list-panel';
 import { PageContainer, PageTitle } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
-import { SurfaceIcon } from '@/components/ui/surface-icon';
 import { useWorkScope } from '@/hooks/use-work-scope';
 import {
   createGitRepository,
@@ -350,8 +349,7 @@ export default function GitRepositoriesPage() {
   return (
     <PageContainer>
       <PageTitle
-        title="Git repositories"
-        icon={<GitBranchIcon />}
+        title="Repositories"
         description="Discover images declared in GitOps repositories, then scan them now or on a schedule."
         actions={
           <Button onPress={connect}>
@@ -363,6 +361,7 @@ export default function GitRepositoriesPage() {
         emptyState={
           <EmptyState
             icon={<GitBranchIcon />}
+            framed
             title="No Git repositories connected"
             steps={[
               'Connect a repository',
@@ -380,22 +379,9 @@ export default function GitRepositoriesPage() {
         loadingFallback={<ResourceGridSkeleton count={2} label="Loading Git repositories" />}
         retry={() => void load()}
       >
-        <div className="space-y-4">
-          <Card className="gap-0 py-0">
-            <div className="space-y-3 p-4">
-              <FilterChips
-                label="Repository schedule filter"
-                items={scheduleSegments.map((segment) => ({
-                  id: segment.id,
-                  label: segment.label,
-                  count: segment.count,
-                  tone: segment.tone && segment.count > 0 ? segment.tone : undefined,
-                  active: scheduleFilter === segment.id,
-                  onPress: () => setScheduleFilter(segment.id),
-                }))}
-              >
-                {visibleRepositories.length} of {repositories.length}
-              </FilterChips>
+        <ListPanel>
+          <ListToolbar
+            search={
               <SearchField
                 aria-label="Search repositories"
                 value={query}
@@ -408,31 +394,40 @@ export default function GitRepositoriesPage() {
                   <SearchField.ClearButton />
                 </SearchField.Group>
               </SearchField>
-            </div>
-          </Card>
+            }
+            filters={
+              <FilterChips
+                label="Repository schedule filter"
+                items={scheduleSegments.map((segment) => ({
+                  id: segment.id,
+                  label: segment.label,
+                  count: segment.count,
+                  tone: segment.tone && segment.count > 0 ? segment.tone : undefined,
+                  active: scheduleFilter === segment.id,
+                  onPress: () => setScheduleFilter(segment.id),
+                }))}
+              />
+            }
+          />
           {visibleRepositories.length === 0 ? (
-            <Card className="py-0">
-              <div className="p-4">
-                <EmptyState
-                  icon={<GitBranchIcon />}
-                  title="No matching repositories"
-                  description="Try a different search or clear the schedule filter."
-                  action={{
-                    label: 'Clear filters',
-                    onClick: () => {
-                      setQuery('');
-                      setScheduleFilter('all');
-                    },
-                  }}
-                />
-              </div>
-            </Card>
+            <EmptyState
+              icon={<GitBranchIcon />}
+              title="No matching repositories"
+              description="Try a different search or clear the schedule filter."
+              action={{
+                label: 'Clear filters',
+                onClick: () => {
+                  setQuery('');
+                  setScheduleFilter('all');
+                },
+              }}
+            />
           ) : (
             <ResourceGrid aria-label="Git repositories">
               {visibleRepositories.map((repository) => (
                 <ResourceGrid.Card
                   key={repository.id}
-                  media={<SurfaceIcon icon={<GitBranchIcon size={18} />} size="md" />}
+                  media={<GitBranchIcon size={18} className="text-muted-foreground" />}
                   href={`/git-repositories/${repository.id}`}
                   title={repositoryDisplayName(repository)}
                   titleTooltip={repository.clone_url}
@@ -530,7 +525,7 @@ export default function GitRepositoriesPage() {
               ))}
             </ResourceGrid>
           )}
-        </div>
+        </ListPanel>
       </LoadableCollectionState>
       {dialog}
       <DetailSheet>

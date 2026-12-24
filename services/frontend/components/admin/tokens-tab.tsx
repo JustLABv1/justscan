@@ -265,7 +265,6 @@ export function TokensTab() {
                 <ResourceList.Item
                   key={token.id}
                   title={token.description || `Unnamed ${tokenTypeLabel(token.type).toLowerCase()}`}
-                  tone={token.disabled ? 'danger' : expiry.expired ? 'warning' : 'default'}
                   description={
                     <>
                       {tokenTypeLabel(token.type)} ·{' '}
@@ -274,9 +273,7 @@ export function TokensTab() {
                     </>
                   }
                   meta={
-                    <StatusTag
-                      tone={token.disabled ? 'danger' : expiry.expired ? 'warning' : 'success'}
-                    >
+                    <StatusTag tone={token.disabled || expiry.expired ? 'muted' : 'success'}>
                       {token.disabled ? 'Disabled' : expiry.expired ? 'Expired' : 'Active'}
                     </StatusTag>
                   }
@@ -344,7 +341,7 @@ export function TokensTab() {
               <Modal.Body>
                 <form id="token-form" onSubmit={handleSave} className="space-y-4">
                   <TextField value={description} onChange={setDescription}>
-                    <Label className="mb-1.5 text-sm font-medium">Description</Label>
+                    <Label className="text-sm font-medium">Description</Label>
                     <Input placeholder="CI token" variant="secondary" />
                   </TextField>
                   <div className="flex flex-col">

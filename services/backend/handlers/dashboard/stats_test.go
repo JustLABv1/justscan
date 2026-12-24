@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"justscan-backend/pkg/models"
@@ -81,5 +82,28 @@ func TestLoadIntelligenceIssueCountsScansAggregateColumns(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLatestFinalizedScanIDsQueryCountsEachImageOnce(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	sqlDB, _, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := bun.NewDB(sqlDB, pgdialect.New())
+	defer db.Close()
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("GET", "/?scope=personal", nil)
+
+	query := latestFinalizedScanIDsQuery(c, db, uuid.New(), true, nil).String()
+	for _, part := range []string{
+		"DISTINCT ON (latest_finalized_scan.image_name, latest_finalized_scan.image_tag",
+		"latest_finalized_scan.status = 'completed'",
+		"latest_finalized_scan.created_at DESC",
+	} {
+		if !strings.Contains(query, part) {
+			t.Fatalf("missing %s in %s", part, query)
+		}
 	}
 }

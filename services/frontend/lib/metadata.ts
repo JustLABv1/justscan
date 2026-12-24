@@ -6,14 +6,6 @@ export const PATHNAME_HEADER_NAME = 'x-justscan-pathname';
 
 const UPPERCASE_WORDS = new Set(['ai', 'api', 'cve', 'id', 'kb', 'oidc', 'sso', 'ui', 'url']);
 
-function decodeSegment(value: string) {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
 function isIdentifierSegment(value: string) {
   if (!value) return false;
   if (/^\d+$/.test(value)) return true;
@@ -28,32 +20,38 @@ function isIdentifierSegment(value: string) {
 function formatWord(word: string) {
   const lower = word.toLowerCase();
   if (UPPERCASE_WORDS.has(lower)) return lower.toUpperCase();
-  if (!word.length) return word;
-  return word[0].toUpperCase() + word.slice(1).toLowerCase();
+  return lower;
 }
+
+// Routes whose path is not what the interface calls the page.
+const SEGMENT_TITLES: Record<string, string> = {
+  vulnkb: 'Vulnerabilities',
+  helm: 'Helm charts',
+  mcp: 'MCP',
+  orgs: 'Organizations',
+  status: 'Status pages',
+};
 
 function formatSegment(value: string) {
-  return decodeSegment(value).split(/[-_]+/).filter(Boolean).map(formatWord).join(' ');
+  if (SEGMENT_TITLES[value]) return SEGMENT_TITLES[value];
+  const label = value.split(/[-_]+/).filter(Boolean).map(formatWord).join(' ');
+  return label ? label[0].toUpperCase() + label.slice(1) : '';
 }
 
+/**
+ * The first title of a route: its section, e.g. "Scans". Pages that show one
+ * scan or image replace it with that name once it has loaded (see PageTitle).
+ */
 export function titleFromPathname(pathname: string) {
-  if (!pathname || pathname === '/') return APP_NAME;
-
-  const labels: string[] = [];
+  if (pathname === '/scans/new') return `New scan | ${APP_NAME}`;
+  if (pathname === '/scans/compare') return `Compare scans | ${APP_NAME}`;
   const segments = pathname.split('/').filter(Boolean);
-
-  for (const segment of segments) {
-    if (isIdentifierSegment(segment)) {
-      labels.push('Details');
-      continue;
-    }
-
-    const label = formatSegment(segment);
-    if (label) labels.push(label);
-  }
-
-  if (!labels.length) return APP_NAME;
-  return `${labels.join(' / ')} | ${APP_NAME}`;
+  const section =
+    segments[0] === 'admin' && segments[1] && !isIdentifierSegment(segments[1])
+      ? segments[1]
+      : segments[0];
+  const label = section && !isIdentifierSegment(section) ? formatSegment(section) : '';
+  return label ? `${label} | ${APP_NAME}` : APP_NAME;
 }
 
 export function buildMetadataForPathname(pathname: string): Metadata {

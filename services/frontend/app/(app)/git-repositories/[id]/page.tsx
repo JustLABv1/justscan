@@ -1225,9 +1225,8 @@ export default function GitRepositoryDetailPage() {
     <PageContainer>
       <PageTitle
         title={repositoryDisplayName(repository)}
-        icon={<GitBranchIcon />}
         breadcrumbs={[
-          { label: 'Git repositories', href: '/git-repositories' },
+          { label: 'Repositories', href: '/git-repositories' },
           { label: repositoryDisplayName(repository) },
         ]}
         description={`${repository.clone_url} · ${repository.ref} · ${discoveryModeLabel(repository.discovery_mode)}${repository.discovery_mode === 'registry' ? ` · ${registryDiscoverySource(repository, registries)}` : ''}${repository.owner_type === 'org' ? ' · Scans appear in the organization workspace.' : ''}`}

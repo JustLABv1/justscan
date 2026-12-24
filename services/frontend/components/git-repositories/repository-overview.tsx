@@ -1,13 +1,11 @@
 'use client';
 
-import { GitBranch, GitCommitHorizontal, ScanLine, SearchCheck } from 'lucide-react';
+import { GitCommitHorizontal, ScanLine, SearchCheck } from 'lucide-react';
 import { Button, Card } from '@/components/ui';
 import { Progress } from '@/components/ui/progress';
 import { StatusLabel } from '@/components/ui/status-dot';
-import { SurfaceIcon } from '@/components/ui/surface-icon';
 import { fullDate, timeAgo } from '@/lib/time';
 import type { GitRepository, GitRepositoryRun, GitRepositoryDiscoveryChanges } from '@/lib/api';
-import { repositoryDisplayName } from './repository-name';
 
 export function RepositoryOverview({
   repository,
@@ -40,51 +38,28 @@ export function RepositoryOverview({
 }) {
   return (
     <Card className="gap-0 overflow-hidden py-0">
-      <div className="flex items-start gap-3 p-5">
-        <SurfaceIcon icon={<GitBranch size={20} />} size="md" tone="accent" />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2
-              className="truncate text-xl font-semibold tracking-tight"
-              title={repositoryDisplayName(repository)}
-            >
-              {repositoryDisplayName(repository)}
-            </h2>
-            <span
-              className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-muted px-2 py-1 font-mono text-xs"
-              title={repository.ref}
-            >
-              <GitBranch size={13} className="shrink-0" />
-              <span className="truncate">{repository.ref}</span>
-            </span>
-          </div>
-          <p className="mt-1 truncate text-sm text-muted-foreground" title={repository.clone_url}>
-            {repository.clone_url}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
-            <span
-              className="inline-flex items-center gap-1.5"
-              title={discovery?.completed_at ? fullDate(discovery.completed_at) : undefined}
-            >
-              <SearchCheck size={14} />
-              Discovery: {discovery?.completed_at ? timeAgo(discovery.completed_at) : 'not run yet'}
-            </span>
-            <span
-              className="inline-flex items-center gap-1.5"
-              title={latestScan ? fullDate(latestScan.created_at) : undefined}
-            >
-              <ScanLine size={14} />
-              Last scan run: {latestScan ? timeAgo(latestScan.created_at) : 'never'}
-            </span>
-            {discovery?.commit_sha ? (
-              <span className="inline-flex items-center gap-1.5" title={discovery.commit_sha}>
-                <GitCommitHorizontal size={14} />
-                <code>{discovery.commit_sha.slice(0, 8)}</code>
-              </span>
-            ) : null}
-            <span>{targets} deployment targets</span>
-          </div>
-        </div>
+      <div className="flex px-5 py-3 flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
+        <span
+          className="inline-flex items-center gap-1.5"
+          title={discovery?.completed_at ? fullDate(discovery.completed_at) : undefined}
+        >
+          <SearchCheck size={14} />
+          Discovery: {discovery?.completed_at ? timeAgo(discovery.completed_at) : 'not run yet'}
+        </span>
+        <span
+          className="inline-flex items-center gap-1.5"
+          title={latestScan ? fullDate(latestScan.created_at) : undefined}
+        >
+          <ScanLine size={14} />
+          Last scan run: {latestScan ? timeAgo(latestScan.created_at) : 'never'}
+        </span>
+        {discovery?.commit_sha ? (
+          <span className="inline-flex items-center gap-1.5" title={discovery.commit_sha}>
+            <GitCommitHorizontal size={14} />
+            <code>{discovery.commit_sha.slice(0, 8)}</code>
+          </span>
+        ) : null}
+        <span>{targets} deployment targets</span>
       </div>
       <div className="grid divide-y divide-border border-t border-border lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0">
         <div className="space-y-3 p-5">

@@ -453,6 +453,7 @@ export function AITab() {
 
           {!loading && providers.length === 0 ? (
             <EmptyState
+              framed
               icon={<Rocket01Icon size={20} />}
               title="No AI providers yet"
               description={

@@ -25,7 +25,7 @@ export function OrgAutomationTab({
 
   return (
     <Card>
-      <Card.Header className="flex-row items-start justify-between gap-4">
+      <Card.Header className="flex flex-row items-start justify-between gap-4">
         <div>
           <Card.Title>Compliance policies</Card.Title>
           <Card.Description>

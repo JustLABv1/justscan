@@ -40,31 +40,10 @@ func upsertSystemSetting(c *gin.Context, db *bun.DB, key string, value string) e
 	return err
 }
 
-// GetSettings returns all system settings.
-func GetSettings(c *gin.Context, db *bun.DB) {
-	var settings []models.SystemSetting
-	db.NewSelect().Model(&settings).Scan(c.Request.Context()) //nolint:errcheck
-
-	result := make(map[string]string)
-	for _, s := range settings {
-		result[s.Key] = s.Value
-	}
-	effective := scanner.EffectiveScannerSettings()
-	if _, exists := result["scanner.xray_concurrency"]; !exists {
-		result["scanner.xray_concurrency"] = strconv.Itoa(effective.XrayConcurrency)
-	}
-	if _, exists := result["scanner.xray_max_active"]; !exists {
-		result["scanner.xray_max_active"] = strconv.Itoa(effective.XrayMaxActive)
-	}
-	if _, exists := result["scanner.xray_warmup_timeout_seconds"]; !exists {
-		result["scanner.xray_warmup_timeout_seconds"] = strconv.Itoa(effective.XrayWarmupTimeoutSeconds)
-	}
-	if _, exists := result["scanner.xray_provider_timeout_seconds"]; !exists {
-		result["scanner.xray_provider_timeout_seconds"] = strconv.Itoa(effective.XrayProviderTimeoutSeconds)
-	}
-	if _, exists := result["scanner.xray_timeout_seconds"]; !exists {
-		result["scanner.xray_timeout_seconds"] = strconv.Itoa(effective.XrayTimeoutSeconds)
-	}
+// applyEffectiveScannerSettings fills in scanner values that were never saved in
+// the database, so the admin page shows what the config file or environment
+// actually set instead of its own defaults.
+func applyEffectiveScannerSettings(result map[string]string, effective scanner.ScannerSettings) {
 	// `timeout_seconds` was the original admin API key. Keep returning it as
 	// an alias while persistence uses the canonical command_timeout_seconds
 	// name consumed by scanner processes.
@@ -78,6 +57,36 @@ func GetSettings(c *gin.Context, db *bun.DB) {
 			result["scanner.command_timeout_seconds"] = value
 		}
 	}
+	for key, value := range map[string]string{
+		"scanner.enable_trivy":                  strconv.FormatBool(effective.EnableTrivy),
+		"scanner.enable_grype":                  strconv.FormatBool(effective.EnableGrype),
+		"scanner.enable_osv_java_augmentation":  strconv.FormatBool(effective.EnableOSVJavaAugmentation),
+		"scanner.concurrency":                   strconv.Itoa(effective.Concurrency),
+		"scanner.command_timeout_seconds":       strconv.Itoa(effective.CommandTimeoutSeconds),
+		"scanner.timeout_seconds":               strconv.Itoa(effective.CommandTimeoutSeconds),
+		"scanner.db_max_age_hours":              strconv.Itoa(effective.DBMaxAgeHours),
+		"scanner.xray_concurrency":              strconv.Itoa(effective.XrayConcurrency),
+		"scanner.xray_max_active":               strconv.Itoa(effective.XrayMaxActive),
+		"scanner.xray_warmup_timeout_seconds":   strconv.Itoa(effective.XrayWarmupTimeoutSeconds),
+		"scanner.xray_provider_timeout_seconds": strconv.Itoa(effective.XrayProviderTimeoutSeconds),
+		"scanner.xray_timeout_seconds":          strconv.Itoa(effective.XrayTimeoutSeconds),
+	} {
+		if _, exists := result[key]; !exists {
+			result[key] = value
+		}
+	}
+}
+
+// GetSettings returns all system settings.
+func GetSettings(c *gin.Context, db *bun.DB) {
+	var settings []models.SystemSetting
+	db.NewSelect().Model(&settings).Scan(c.Request.Context()) //nolint:errcheck
+
+	result := make(map[string]string)
+	for _, s := range settings {
+		result[s.Key] = s.Value
+	}
+	applyEffectiveScannerSettings(result, scanner.EffectiveScannerSettings())
 	c.JSON(http.StatusOK, result)
 }
 

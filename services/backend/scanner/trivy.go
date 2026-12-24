@@ -2,7 +2,6 @@ package scanner
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,10 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
-	"justscan-backend/config"
 	"justscan-backend/pkg/models"
 
 	"github.com/google/uuid"
@@ -33,8 +30,6 @@ type TrivyRuntimeInfo struct {
 	VulnerabilityDB TrivyDatabaseInfo
 	JavaDB          TrivyDatabaseInfo
 }
-
-var trivyRefreshLocks sync.Map
 
 // TrivyOutput is the top-level JSON structure from `trivy image --format json`
 type TrivyOutput struct {
@@ -193,77 +188,51 @@ type TrivySBOMVulnerabilityAffect struct {
 
 // RunScan executes trivy against an image and returns parsed output.
 // cacheDir, if non-empty, sets --cache-dir to isolate the trivy DB per worker.
-func RunScan(ctx context.Context, imageName, imageTag string, envVars []string, platform, cacheDir string) (*TrivyOutput, string, error) {
-	trivyPath := config.Config.Scanner.TrivyPath
-	if trivyPath == "" {
-		trivyPath = "trivy"
-	}
+func RunScan(ctx context.Context, imageName, imageTag string, envVars []string, platform, cacheDir string) (*TrivyOutput, error) {
 	scanCtx, cancel := context.WithTimeout(ctx, scanCommandTimeout())
 	defer cancel()
 
 	imageRef := buildImageRef(imageName, imageTag)
-	args := []string{"image", "--format", "json", "--exit-code", "0", "--no-progress"}
-	if cacheDir != "" {
-		args = append(args, "--cache-dir", cacheDir)
-	}
+	args := append([]string{"image", "--format", "json", "--scanners", "vuln", "--exit-code", "0", "--quiet"}, trivyCacheArgs(cacheDir)...)
 	if platform != "" {
 		args = append(args, "--platform", platform)
 	}
-	args = append(args, imageRef)
-	cmd := exec.CommandContext(scanCtx, trivyPath, args...)
-	cmd.Env = append(os.Environ(), envVars...)
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return nil, "", fmt.Errorf("trivy failed: %w — stderr: %s", err, stderr.String())
+	args = append(args, "--image-src", trivyImageSources, imageRef)
+	stdout, stderr, err := runScanCommand(scanCtx, trivyBinary(), args, append(os.Environ(), envVars...))
+	if err != nil {
+		return nil, fmt.Errorf("trivy failed: %w — stderr: %s", err, string(stderr))
 	}
 	var output TrivyOutput
-	if err := json.Unmarshal(stdout.Bytes(), &output); err != nil {
-		return nil, "", fmt.Errorf("failed to parse trivy output: %w", err)
+	if err := json.Unmarshal(stdout, &output); err != nil {
+		return nil, fmt.Errorf("failed to parse trivy output: %w", err)
 	}
-	return &output, extractVersion(stderr.String()), nil
+	return &output, nil
 }
 
-func RunScanFromArchive(ctx context.Context, archivePath, platform, cacheDir string) (*TrivyOutput, string, error) {
-	trivyPath := config.Config.Scanner.TrivyPath
-	if trivyPath == "" {
-		trivyPath = "trivy"
-	}
+func RunScanFromArchive(ctx context.Context, archivePath, platform, cacheDir string) (*TrivyOutput, error) {
 	scanCtx, cancel := context.WithTimeout(ctx, scanCommandTimeout())
 	defer cancel()
 
-	args := []string{"image", "--format", "json", "--exit-code", "0", "--no-progress"}
-	if cacheDir != "" {
-		args = append(args, "--cache-dir", cacheDir)
-	}
+	args := append([]string{"image", "--format", "json", "--scanners", "vuln", "--exit-code", "0", "--quiet"}, trivyCacheArgs(cacheDir)...)
 	if platform != "" {
 		args = append(args, "--platform", platform)
 	}
 	args = append(args, "--input", archivePath)
-	cmd := exec.CommandContext(scanCtx, trivyPath, args...)
-	cmd.Env = os.Environ()
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return nil, "", fmt.Errorf("trivy failed for uploaded archive: %w — stderr: %s", err, stderr.String())
+	stdout, stderr, err := runScanCommand(scanCtx, trivyBinary(), args, os.Environ())
+	if err != nil {
+		return nil, fmt.Errorf("trivy failed for uploaded archive: %w — stderr: %s", err, string(stderr))
 	}
 	var output TrivyOutput
-	if err := json.Unmarshal(stdout.Bytes(), &output); err != nil {
-		return nil, "", fmt.Errorf("failed to parse trivy output: %w", err)
+	if err := json.Unmarshal(stdout, &output); err != nil {
+		return nil, fmt.Errorf("failed to parse trivy output: %w", err)
 	}
-	return &output, extractVersion(stderr.String()), nil
+	return &output, nil
 }
 
-func RunScanWithRegistryRetry(ctx context.Context, db *bun.DB, scan *models.Scan, envVars []string, platform, cacheDir string) (*TrivyOutput, string, error) {
-	output, version, err := RunScan(ctx, scan.ImageName, scan.ImageTag, envVars, platform, cacheDir)
+func RunScanWithRegistryRetry(ctx context.Context, db *bun.DB, scan *models.Scan, envVars []string, platform, cacheDir string) (*TrivyOutput, error) {
+	output, err := RunScan(ctx, scan.ImageName, scan.ImageTag, envVars, platform, cacheDir)
 	if err == nil || ctx.Err() != nil || !isRetriableTrivyRegistryError(err) {
-		return output, version, err
+		return output, err
 	}
 	recordScanStepOutput(ctx, db, scan.ID, "Trivy hit a transient registry error. Warming the registry cache before retrying.")
 
@@ -271,89 +240,31 @@ func RunScanWithRegistryRetry(ctx context.Context, db *bun.DB, scan *models.Scan
 	if resolveErr != nil {
 		log.Warnf("Failed to resolve registry for Trivy retry on scan %s: %v", scan.ID, resolveErr)
 		recordScanStepOutput(ctx, db, scan.ID, "Trivy retry could not resolve the registry context, so the original registry error is being returned.")
-		return nil, "", err
+		return nil, err
 	}
 	if registry == nil {
 		recordScanStepOutput(ctx, db, scan.ID, "Trivy retry could not find a registry configuration to warm, so the original registry error is being returned.")
-		return nil, "", err
+		return nil, err
 	}
 
 	if warmErr := warmRegistryImageForTrivyScan(ctx, registry, scan.ImageName, scan.ImageTag, platform); warmErr != nil {
 		recordScanStepOutput(ctx, db, scan.ID, fmt.Sprintf("Registry cache warm-up failed before the Trivy retry: %v", warmErr))
-		return nil, "", fmt.Errorf("trivy scan hit a transient remote registry error, and registry cache warm-up failed: %w", warmErr)
+		return nil, fmt.Errorf("trivy scan hit a transient remote registry error, and registry cache warm-up failed: %w", warmErr)
 	}
 
 	imageRef := buildImageRef(scan.ImageName, scan.ImageTag)
 	log.Warnf("Retrying Trivy scan %s for %s after warming registry cache", scan.ID, imageRef)
 	recordScanStepOutput(ctx, db, scan.ID, fmt.Sprintf("Retrying the Trivy scan after warming the registry cache for %s.", imageRef))
-	output, version, retryErr := RunScan(ctx, scan.ImageName, scan.ImageTag, envVars, platform, cacheDir)
+	output, retryErr := RunScan(ctx, scan.ImageName, scan.ImageTag, envVars, platform, cacheDir)
 	if retryErr != nil {
 		recordScanStepOutput(ctx, db, scan.ID, fmt.Sprintf("Trivy retry after registry warm-up failed: %v", retryErr))
-		return nil, "", fmt.Errorf("trivy retry after warming registry cache failed: %w", retryErr)
+		return nil, fmt.Errorf("trivy retry after warming registry cache failed: %w", retryErr)
 	}
 	recordScanStepOutput(ctx, db, scan.ID, "Trivy retry succeeded after the registry cache warm-up.")
-	return output, version, nil
-}
-
-func EnsureDatabasesFresh(ctx context.Context, cacheDir string) (*TrivyRuntimeInfo, error) {
-	if cacheDir == "" {
-		cacheDir = trivyCacheRoot()
-	}
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-		return nil, fmt.Errorf("failed to create trivy cache dir: %w", err)
-	}
-
-	muAny, _ := trivyRefreshLocks.LoadOrStore(cacheDir, &sync.Mutex{})
-	mu := muAny.(*sync.Mutex)
-	mu.Lock()
-	defer mu.Unlock()
-
-	info, err := GetTrivyRuntimeInfo(ctx, cacheDir)
-	if err != nil || shouldRefreshDatabases(info) {
-		if err := RefreshTrivyDatabases(ctx, cacheDir); err != nil {
-			return nil, err
-		}
-		info, err = GetTrivyRuntimeInfo(ctx, cacheDir)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	return info, nil
-}
-
-func RefreshTrivyDatabases(ctx context.Context, cacheDir string) error {
-	trivyPath := config.Config.Scanner.TrivyPath
-	if trivyPath == "" {
-		trivyPath = "trivy"
-	}
-	refreshCtx, cancel := context.WithTimeout(ctx, scanCommandTimeout()*2)
-	defer cancel()
-
-	commands := [][]string{
-		{"image", "--download-db-only", "--quiet"},
-		{"image", "--download-java-db-only", "--quiet"},
-	}
-	for _, args := range commands {
-		fullArgs := args
-		if cacheDir != "" {
-			fullArgs = append([]string{"--cache-dir", cacheDir}, args...)
-		}
-		cmd := exec.CommandContext(refreshCtx, trivyPath, fullArgs...)
-		cmd.Env = os.Environ()
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("trivy db refresh failed for %s: %w — output: %s", strings.Join(args, " "), err, strings.TrimSpace(string(output)))
-		}
-	}
-	return nil
+	return output, nil
 }
 
 func GetTrivyRuntimeInfo(ctx context.Context, cacheDir string) (*TrivyRuntimeInfo, error) {
-	trivyPath := config.Config.Scanner.TrivyPath
-	if trivyPath == "" {
-		trivyPath = "trivy"
-	}
 	versionCtx, cancel := context.WithTimeout(ctx, scanCommandTimeout())
 	defer cancel()
 
@@ -361,7 +272,7 @@ func GetTrivyRuntimeInfo(ctx context.Context, cacheDir string) (*TrivyRuntimeInf
 	if cacheDir != "" {
 		args = append([]string{"--cache-dir", cacheDir}, args...)
 	}
-	cmd := exec.CommandContext(versionCtx, trivyPath, args...)
+	cmd := exec.CommandContext(versionCtx, trivyBinary(), args...)
 	cmd.Env = os.Environ()
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -377,67 +288,41 @@ func GetTrivyRuntimeInfo(ctx context.Context, cacheDir string) (*TrivyRuntimeInf
 // RunSBOMScan executes trivy in CycloneDX SBOM mode.
 // cacheDir, if non-empty, sets --cache-dir to match the worker's cache directory.
 func RunSBOMScan(ctx context.Context, imageName, imageTag string, envVars []string, platform, cacheDir string) (*TrivySBOMOutput, error) {
-	trivyPath := config.Config.Scanner.TrivyPath
-	if trivyPath == "" {
-		trivyPath = "trivy"
-	}
 	scanCtx, cancel := context.WithTimeout(ctx, scanCommandTimeout())
 	defer cancel()
 
 	imageRef := buildImageRef(imageName, imageTag)
-	args := []string{"image", "--format", "cyclonedx", "--scanners", "license", "--exit-code", "0", "--no-progress"}
-	if cacheDir != "" {
-		args = append(args, "--cache-dir", cacheDir)
-	}
+	args := append([]string{"image", "--format", "cyclonedx", "--scanners", "license", "--exit-code", "0", "--quiet"}, trivyCacheArgs(cacheDir)...)
 	if platform != "" {
 		args = append(args, "--platform", platform)
 	}
-	args = append(args, imageRef)
-	cmd := exec.CommandContext(scanCtx, trivyPath, args...)
-	cmd.Env = append(os.Environ(), envVars...)
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("trivy sbom failed: %w — stderr: %s", err, stderr.String())
+	args = append(args, "--image-src", trivyImageSources, imageRef)
+	stdout, stderr, err := runScanCommand(scanCtx, trivyBinary(), args, append(os.Environ(), envVars...))
+	if err != nil {
+		return nil, fmt.Errorf("trivy sbom failed: %w — stderr: %s", err, string(stderr))
 	}
 	var sbom TrivySBOMOutput
-	if err := json.Unmarshal(stdout.Bytes(), &sbom); err != nil {
+	if err := json.Unmarshal(stdout, &sbom); err != nil {
 		return nil, fmt.Errorf("failed to parse trivy sbom output: %w", err)
 	}
 	return &sbom, nil
 }
 
 func RunSBOMScanFromArchive(ctx context.Context, archivePath, platform, cacheDir string) (*TrivySBOMOutput, error) {
-	trivyPath := config.Config.Scanner.TrivyPath
-	if trivyPath == "" {
-		trivyPath = "trivy"
-	}
 	scanCtx, cancel := context.WithTimeout(ctx, scanCommandTimeout())
 	defer cancel()
 
-	args := []string{"image", "--format", "cyclonedx", "--scanners", "license", "--exit-code", "0", "--no-progress"}
-	if cacheDir != "" {
-		args = append(args, "--cache-dir", cacheDir)
-	}
+	args := append([]string{"image", "--format", "cyclonedx", "--scanners", "license", "--exit-code", "0", "--quiet"}, trivyCacheArgs(cacheDir)...)
 	if platform != "" {
 		args = append(args, "--platform", platform)
 	}
 	args = append(args, "--input", archivePath)
-	cmd := exec.CommandContext(scanCtx, trivyPath, args...)
-	cmd.Env = os.Environ()
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("trivy sbom failed for uploaded archive: %w — stderr: %s", err, stderr.String())
+	stdout, stderr, err := runScanCommand(scanCtx, trivyBinary(), args, os.Environ())
+	if err != nil {
+		return nil, fmt.Errorf("trivy sbom failed for uploaded archive: %w — stderr: %s", err, string(stderr))
 	}
 	var sbom TrivySBOMOutput
-	if err := json.Unmarshal(stdout.Bytes(), &sbom); err != nil {
+	if err := json.Unmarshal(stdout, &sbom); err != nil {
 		return nil, fmt.Errorf("failed to parse trivy sbom output: %w", err)
 	}
 	return &sbom, nil
@@ -518,7 +403,8 @@ func ParseVulnerabilities(output *TrivyOutput, scanID uuid.UUID) []models.Vulner
 	var vulns []models.Vulnerability
 	for _, result := range output.Results {
 		for _, v := range result.Vulnerabilities {
-			key := v.VulnerabilityID + "|" + v.PkgName
+			// A package can be installed in several versions, each with its own fix.
+			key := v.VulnerabilityID + "|" + v.PkgName + "|" + v.InstalledVersion
 			if seen[key] {
 				continue
 			}
@@ -696,20 +582,19 @@ func trivyCacheRoot() string {
 	return filepath.Join(os.TempDir(), "justscan-trivy")
 }
 
-func workerCacheDir(workerID int) string {
-	return filepath.Join(trivyCacheRoot(), fmt.Sprintf("worker-%d", workerID))
+// trivyImageSources asks the registry first, like Grype does. Trivy's default
+// prefers a local container engine, whose copy of a tag can be outdated.
+const trivyImageSources = "remote,docker,containerd,podman"
+
+// trivyCacheArgs points a scan at a cache directory prepared by
+// EnsureDatabasesFresh. Scans never download databases themselves: that would
+// replace files other workers are reading.
+func trivyCacheArgs(cacheDir string) []string {
+	return []string{"--cache-dir", cacheDir, "--skip-db-update", "--skip-java-db-update"}
 }
 
-func shouldRefreshDatabases(info *TrivyRuntimeInfo) bool {
-	if info == nil {
-		return true
-	}
-	maxAge := time.Duration(effectiveScannerSettings().DBMaxAgeHours) * time.Hour
-	if maxAge <= 0 {
-		maxAge = 24 * time.Hour
-	}
-	now := time.Now()
-	return dbNeedsRefresh(info.VulnerabilityDB, now, maxAge) || dbNeedsRefresh(info.JavaDB, now, maxAge)
+func workerCacheDir(workerID int) string {
+	return filepath.Join(trivyCacheRoot(), fmt.Sprintf("worker-%d", workerID))
 }
 
 func dbNeedsRefresh(info TrivyDatabaseInfo, now time.Time, maxAge time.Duration) bool {
@@ -825,16 +710,4 @@ func extractCVSS(cvss map[string]TrivyCVSS) (float64, string) {
 		}
 	}
 	return 0, ""
-}
-
-func extractVersion(stderr string) string {
-	for _, line := range strings.Split(stderr, "\n") {
-		if strings.Contains(line, "Version:") {
-			parts := strings.SplitN(line, "Version:", 2)
-			if len(parts) == 2 {
-				return strings.TrimSpace(parts[1])
-			}
-		}
-	}
-	return ""
 }

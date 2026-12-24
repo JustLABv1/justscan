@@ -172,7 +172,7 @@ export function AuditTab() {
                     setPage(1);
                   }}
                 >
-                  <Label className="mb-1.5 text-xs font-medium text-muted-foreground">User</Label>
+                  <Label className="text-xs font-medium text-muted-foreground">User</Label>
                   <Input variant="secondary" placeholder="Username or email" />
                 </TextField>
                 <TextField
@@ -182,9 +182,7 @@ export function AuditTab() {
                     setPage(1);
                   }}
                 >
-                  <Label className="mb-1.5 text-xs font-medium text-muted-foreground">
-                    Activity type
-                  </Label>
+                  <Label className="text-xs font-medium text-muted-foreground">Activity type</Label>
                   <Input variant="secondary" placeholder="For example scan.create" />
                 </TextField>
                 <AdminDateRangeField

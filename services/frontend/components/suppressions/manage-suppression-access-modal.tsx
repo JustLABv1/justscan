@@ -59,7 +59,7 @@ export function ManageSuppressionAccessModal({
           <Modal.Dialog>
             <Modal.Header>
               <Modal.Heading className="text-foreground font-semibold">
-                Manage Suppression Access
+                Manage suppression access
               </Modal.Heading>
               <Modal.CloseTrigger />
             </Modal.Header>

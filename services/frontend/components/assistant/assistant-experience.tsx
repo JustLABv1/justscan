@@ -12,12 +12,15 @@ import {
   Skeleton,
   TextArea,
 } from '@/components/ui';
-import { Clock01Icon, PlusSignIcon, Rocket01Icon } from 'hugeicons-react';
+import { Delete01Icon, PlusSignIcon, Rocket01Icon } from 'hugeicons-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { Message } from '@/components/panelui/message';
+import { Prompt } from '@/components/panelui/prompt';
+import { EmptyState } from '@/components/ui/empty-state';
 import { useToast } from '@/components/toast';
 import {
   createAIConversation,
@@ -46,8 +49,6 @@ import {
 } from '@/lib/api';
 import { deferEffect } from '@/lib/defer-effect';
 import { timeAgo } from '@/lib/time';
-
-const composerInputCls = 'min-h-24 max-h-56 w-full resize-none overflow-hidden text-sm';
 
 type ScopeContext = {
   title: string;
@@ -87,13 +88,6 @@ type ScanIntent = {
   xrayRepository?: string;
 };
 
-type StarterSection = {
-  id: string;
-  title: string;
-  description: string;
-  prompts: string[];
-};
-
 function greetingForHour(date: Date = new Date()) {
   const hour = date.getHours();
   if (hour < 12) {
@@ -103,42 +97,6 @@ function greetingForHour(date: Date = new Date()) {
     return 'Good afternoon';
   }
   return 'Good evening';
-}
-
-function filterStarterSections(sections: StarterSection[], query: string) {
-  if (!query) {
-    return sections;
-  }
-
-  return sections
-    .map((section) => {
-      const matchesSection = `${section.title} ${section.description}`
-        .toLowerCase()
-        .includes(query);
-      return {
-        ...section,
-        prompts: matchesSection
-          ? section.prompts
-          : section.prompts.filter((prompt) => prompt.toLowerCase().includes(query)),
-      };
-    })
-    .filter(
-      (section) =>
-        section.prompts.length > 0 ||
-        `${section.title} ${section.description}`.toLowerCase().includes(query)
-    );
-}
-
-function MessageAvatar({ role }: { role: 'user' | 'assistant' }) {
-  return role === 'assistant' ? (
-    <Avatar className="shrink-0" size="md">
-      <Avatar.Fallback>AI</Avatar.Fallback>
-    </Avatar>
-  ) : (
-    <Avatar className="shrink-0" size="md">
-      <Avatar.Fallback>ME</Avatar.Fallback>
-    </Avatar>
-  );
 }
 
 export function AssistantExperience({
@@ -163,10 +121,8 @@ export function AssistantExperience({
   );
   const [scopeContext, setScopeContext] = useState<ScopeContext | null>(null);
   const [message, setMessage] = useState('');
-  const [railQuery, setRailQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [rescanning, setRescanning] = useState(false);
   const [toolCallState, setToolCallState] = useState<
     Record<string, { status: string; error?: string }>
   >({});
@@ -174,7 +130,6 @@ export function AssistantExperience({
     null
   );
   const [pendingChat, setPendingChat] = useState<PendingChatState | null>(null);
-  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const scopeType = forcedScopeType ?? (searchParams.get('scopeType')?.trim() || 'global');
@@ -230,16 +185,6 @@ export function AssistantExperience({
     });
   }, [conversation?.id, scopeRef, scopeType]);
 
-  useEffect(() => {
-    const element = composerRef.current;
-    if (!element) {
-      return;
-    }
-
-    element.style.height = '0px';
-    element.style.height = `${Math.min(element.scrollHeight, 192)}px`;
-  }, [message]);
-
   const suggestions = useMemo(() => {
     if (scopeType === 'scan') {
       return [
@@ -258,7 +203,7 @@ export function AssistantExperience({
     return [
       'How do I start a new scan?',
       'Where do I manage suppressions and status pages?',
-      'Explain the difference between registries, watchlist, and vuln KB.',
+      'Explain the difference between registries and the watchlist.',
     ];
   }, [scopeType]);
 
@@ -365,22 +310,6 @@ export function AssistantExperience({
     }
   }
 
-  async function handleRescan() {
-    if (!scopeContext?.rescanId) {
-      return;
-    }
-    setRescanning(true);
-    try {
-      const nextScan = await reScan(scopeContext.rescanId);
-      toast.success('Re-scan queued');
-      router.push(`/scans/details/${nextScan.id}`);
-    } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : 'Failed to queue re-scan');
-    } finally {
-      setRescanning(false);
-    }
-  }
-
   async function handleToolCall(toolCall: AIToolCall, messageID: string, index: number) {
     const key = toolCallKey(messageID, index);
     setToolCallState((current) => ({ ...current, [key]: { status: 'running' } }));
@@ -452,7 +381,6 @@ export function AssistantExperience({
   const hasMessages = displayMessages.length > 0;
   const scopeLabel = scopeContext?.title ?? 'Global workspace';
   const scopeDescription = scopeContext?.description ?? 'General JustScan routes and workflows.';
-  const conversationLabel = conversation?.title?.trim() || 'New conversation';
   const hasMeaningfulContext = scopeType !== 'global' || Boolean(scopeRef);
   const providerSelectedKey = providerKey || providers[0]?.key || '__none__';
   const currentProvider =
@@ -460,217 +388,81 @@ export function AssistantExperience({
     providers.find((provider) => provider.default) ??
     providers[0] ??
     null;
-  const normalizedRailQuery = railQuery.trim().toLowerCase();
   const greetingLabel = useMemo(() => greetingForHour(), []);
-  const starterSections = useMemo<StarterSection[]>(() => {
-    const workflowPrompts = hasMeaningfulContext
-      ? [
-          `Give me the shortest path to understand ${scopeLabel}.`,
-          `What would you investigate first in ${scopeLabel}?`,
-          'Walk me through the next action I should take here.',
-        ]
-      : [
-          'How do I get started with scans in JustScan?',
-          'What is the fastest way to inspect a recent finding?',
-          'Guide me to the main workflows for day-to-day watchlist monitoring.',
-        ];
-    const directPrompts = [
-      scopeContext?.rescanId ? 'rescan this scan' : 'open scans',
-      'scan nginx:latest',
-      'scan nginx:latest with xray',
-    ];
-
-    return [
-      {
-        id: 'scope',
-        title: hasMeaningfulContext ? 'For this scope' : 'Workspace starters',
-        description: hasMeaningfulContext
-          ? 'Use the current context as the starting point.'
-          : 'Start with broad JustScan help.',
-        prompts: suggestions,
-      },
-      {
-        id: 'workflow',
-        title: 'Explore workflows',
-        description: 'Find the next route, page, or investigation path.',
-        prompts: workflowPrompts,
-      },
-      {
-        id: 'direct',
-        title: 'Direct actions',
-        description: 'Use commands or action-oriented prompts.',
-        prompts: directPrompts,
-      },
-    ];
-  }, [hasMeaningfulContext, scopeContext?.rescanId, scopeLabel, suggestions]);
-  const filteredStarterSections = useMemo(
-    () => filterStarterSections(starterSections, normalizedRailQuery),
-    [normalizedRailQuery, starterSections]
-  );
-  const filteredConversations = useMemo(() => {
-    const visibleConversations = normalizedRailQuery
-      ? conversations.filter((item) => item.title.toLowerCase().includes(normalizedRailQuery))
-      : conversations;
-    return visibleConversations.slice(0, 6);
-  }, [conversations, normalizedRailQuery]);
-  function handleStarterPick(prompt: string) {
-    setMessage(prompt);
-  }
-
-  function renderConversationList() {
-    if (loading) {
-      return (
-        <div className="space-y-2">
-          <Skeleton className="h-16 rounded-xl" />
-          <Skeleton className="h-16 rounded-xl" />
-        </div>
-      );
-    }
-
-    if (filteredConversations.length === 0) {
-      return (
-        <Card className="p-4" variant="secondary">
-          {normalizedRailQuery
-            ? 'No threads match this search.'
-            : 'No conversations yet for this scope.'}
-        </Card>
-      );
-    }
-
-    return filteredConversations.map((item) => (
-      <Card
-        key={item.id}
-        className="p-3"
-        variant={conversation?.id === item.id ? 'tertiary' : 'secondary'}
-      >
-        <div className="flex items-center gap-2">
-          <Button
-            className="min-w-0 flex-1 justify-start"
-            variant="ghost"
-            onPress={() => {
-              void handleOpenConversation(item.id);
-            }}
-          >
-            <div className="min-w-0 flex-1 text-left">
-              <p className="truncate text-sm font-semibold">{item.title}</p>
-              <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Clock01Icon size={11} />
-                <span>Updated {timeAgo(item.updatedAt)}</span>
-              </div>
-            </div>
-          </Button>
-          {conversation?.id === item.id ? (
-            <Chip color="accent" size="sm">
-              Open
-            </Chip>
-          ) : null}
-          <Button size="sm" variant="danger" onPress={() => setConversationPendingDelete(item)}>
-            Delete
-          </Button>
-        </div>
-      </Card>
-    ));
-  }
 
   const composerPanel = (
-    <Card className="p-4 md:p-5" variant="secondary">
-      <div className="flex items-end gap-3">
-        <div className="flex-1">
-          <TextArea
-            ref={composerRef}
-            className={composerInputCls}
-            onKeyDown={handleComposerKeyDown}
-            placeholder="Initiate a query or send a command to the AI..."
-            rows={3}
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-          />
-        </div>
-        <Button className="shrink-0" isDisabled={sending || !message.trim()} onPress={handleSend}>
-          {sending ? 'Working...' : 'Send'}
-        </Button>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button isIconOnly size="sm" variant="ghost" onPress={startNewConversation}>
-            <PlusSignIcon size={14} />
-          </Button>
-          <Select
-            aria-label="Select AI provider"
-            value={providerSelectedKey}
-            onChange={(value) => setProviderKey(String(value === '__none__' ? '' : (value ?? '')))}
-          >
-            <Select.Trigger className="flex items-center" aria-label="Provider">
-              <Rocket01Icon size={14} />
-              <Select.Indicator />
-            </Select.Trigger>
-            <Select.Popover>
-              <ListBox>
-                {providers.map((provider) => (
-                  <ListBox.Item id={provider.key} key={provider.key} textValue={provider.label}>
-                    <div className="flex flex-col">
-                      <span>{provider.label}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {provider.default ? 'Default provider' : provider.key}
-                      </span>
-                    </div>
-                  </ListBox.Item>
-                ))}
-              </ListBox>
-            </Select.Popover>
-          </Select>
-          <Select
-            aria-label="Select recent chat"
-            value={conversation?.id ?? '__none__'}
-            onChange={(value) => {
-              const id = String(value ?? '__none__');
-              if (id === '__none__') {
-                startNewConversation();
-                return;
-              }
-              void handleOpenConversation(id);
-            }}
-            placeholder="Recent chats"
-          >
-            <Select.Trigger className=" w-[18rem] max-w-[38vw] " aria-label="Recent chats">
-              <Select.Value className="truncate" />
-              <Select.Indicator />
-            </Select.Trigger>
-            <Select.Popover>
-              <ListBox>
-                <ListBox.Item id="__none__" textValue="New chat">
-                  New chat
-                </ListBox.Item>
-                {filteredConversations.map((item) => (
-                  <ListBox.Item id={item.id} key={item.id} textValue={item.title}>
-                    {item.title}
-                  </ListBox.Item>
-                ))}
-              </ListBox>
-            </Select.Popover>
-          </Select>
-          <Button
-            size="sm"
-            variant="danger"
-            isDisabled={!conversation}
-            onPress={() => conversation && setConversationPendingDelete(conversation)}
-          >
-            Delete
-          </Button>
-        </div>
-      </div>
-    </Card>
+    <Prompt
+      value={message}
+      onValueChange={setMessage}
+      onSubmit={() => void handleSend()}
+      status={sending ? 'submitted' : 'idle'}
+    >
+      <Prompt.Field>
+        <Prompt.Textarea
+          aria-label="Message to the assistant"
+          placeholder={
+            hasMeaningfulContext
+              ? `Ask about ${scopeLabel}`
+              : 'Ask a question, or type “scan nginx:latest”'
+          }
+        />
+        <Prompt.Footer>
+          <Prompt.Tools>
+            <Prompt.Tool label="New chat" disabled={!hasMessages} onClick={startNewConversation}>
+              <PlusSignIcon />
+            </Prompt.Tool>
+            {conversations.length > 0 ? (
+              <Select
+                aria-label="Recent chats"
+                value={conversation?.id ?? null}
+                onChange={(value) => {
+                  if (value) void handleOpenConversation(String(value));
+                }}
+                placeholder="Recent chats"
+              >
+                <Select.Trigger className="w-44 max-w-[45vw]">
+                  <Select.Value className="truncate" />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <Select.Popover>
+                  <ListBox>
+                    {conversations.slice(0, 6).map((item) => (
+                      <ListBox.Item id={item.id} key={item.id} textValue={item.title}>
+                        {item.title}
+                      </ListBox.Item>
+                    ))}
+                  </ListBox>
+                </Select.Popover>
+              </Select>
+            ) : null}
+            {conversation ? (
+              <Prompt.Tool
+                label="Delete this chat"
+                onClick={() => setConversationPendingDelete(conversation)}
+              >
+                <Delete01Icon />
+              </Prompt.Tool>
+            ) : null}
+            {providers.length > 1 ? (
+              <Prompt.Model
+                variant="ghost"
+                aria-label="AI provider"
+                value={currentProvider?.key}
+                onValueChange={(value) => setProviderKey(String(value ?? ''))}
+                items={providers.map((provider) => ({
+                  value: provider.key,
+                  label: provider.label,
+                  description: provider.default ? 'Default provider' : undefined,
+                }))}
+              />
+            ) : null}
+          </Prompt.Tools>
+          <Prompt.Submit />
+        </Prompt.Footer>
+      </Prompt.Field>
+      <Prompt.Status>Working on it</Prompt.Status>
+    </Prompt>
   );
-
-  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== 'Enter' || event.shiftKey) {
-      return;
-    }
-    event.preventDefault();
-    if (!sending && message.trim()) {
-      void handleSend();
-    }
-  }
 
   return (
     <div
@@ -708,17 +500,19 @@ export function AssistantExperience({
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {!settings?.enabled ? (
-              <Card className="p-5 text-sm text-muted-foreground" variant="secondary">
-                AI is disabled on this instance.
-              </Card>
+              <EmptyState
+                framed
+                icon={<Rocket01Icon aria-hidden />}
+                title="The assistant is turned off"
+                description="An administrator can turn on AI features and add a provider under Administration → AI."
+              />
             ) : providers.length === 0 ? (
-              <Card className="p-5 text-sm text-muted-foreground" variant="secondary">
-                No enabled provider is configured. Ask an administrator to configure one in{' '}
-                <Link href="/admin/ai" className="text-primary hover:text-primary/80">
-                  Admin → AI
-                </Link>
-                .
-              </Card>
+              <EmptyState
+                framed
+                icon={<Rocket01Icon aria-hidden />}
+                title="No AI provider is ready"
+                description="An administrator needs to add and enable a provider under Administration → AI."
+              />
             ) : (
               <>
                 <ScrollShadow className="min-h-0 flex-1 overflow-y-auto px-2 md:px-4">
@@ -733,11 +527,8 @@ export function AssistantExperience({
 
                     {!hasMessages ? (
                       <div className="flex min-h-full flex-1 flex-col items-center justify-center py-10 text-center">
-                        <Avatar className="mb-6 size-14" color="accent" variant="soft">
-                          <Avatar.Fallback>AI</Avatar.Fallback>
-                        </Avatar>
                         <p className="text-sm font-medium text-muted-foreground">{greetingLabel}</p>
-                        <h2 className="mt-4 max-w-3xl text-balance text-4xl font-semibold tracking-tight md:text-5xl">
+                        <h2 className="mt-4 max-w-3xl text-balance text-2xl font-semibold tracking-tight md:text-3xl">
                           {hasMeaningfulContext
                             ? `How can I help with ${scopeLabel}?`
                             : 'How can I assist with JustScan today?'}
@@ -745,78 +536,73 @@ export function AssistantExperience({
                         <p className="mt-4 max-w-xl text-sm leading-7 text-muted-foreground">
                           {scopeDescription}
                         </p>
+                        <div className="mt-6 flex max-w-2xl flex-wrap justify-center gap-2">
+                          {suggestions.map((suggestion) => (
+                            <Button
+                              key={suggestion}
+                              size="sm"
+                              variant="secondary"
+                              className="h-auto min-h-8 max-w-full shrink py-1.5 whitespace-normal"
+                              onPress={() => setMessage(suggestion)}
+                            >
+                              {suggestion}
+                            </Button>
+                          ))}
+                        </div>
                       </div>
                     ) : (
-                      <div className="space-y-5 pb-4">
+                      <div className="mx-auto w-full max-w-3xl space-y-6 pb-4">
                         {displayMessages.map((item) => (
-                          <div
-                            key={item.id}
-                            className={`flex items-end gap-3 ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                          >
-                            {item.role === 'assistant' ? <MessageAvatar role="assistant" /> : null}
-                            <Card
-                              className={`w-full max-w-[min(100%,52rem)] overflow-hidden rounded-xl ${item.role === 'user' ? 'rounded-br-[0.9rem]' : 'rounded-bl-[0.9rem]'}`}
-                              variant={item.role === 'user' ? 'tertiary' : 'secondary'}
-                            >
-                              <Card.Content className="px-5 py-4">
-                                {item.role === 'assistant' && !item.thinking ? (
-                                  <div className="mb-3 flex items-center gap-2">
-                                    <Chip color="accent" size="sm">
-                                      {scopeType}
-                                    </Chip>
-                                  </div>
-                                ) : null}
-                                {item.thinking ? (
-                                  <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
-                                    <span>Thinking</span>
-                                    <span className="flex gap-1">
-                                      <span className="size-2 animate-pulse rounded-full bg-muted [animation-delay:0ms]" />
-                                      <span className="size-2 animate-pulse rounded-full bg-muted [animation-delay:150ms]" />
-                                      <span className="size-2 animate-pulse rounded-full bg-muted [animation-delay:300ms]" />
-                                    </span>
-                                  </div>
-                                ) : (
-                                  <div className="space-y-3 text-sm leading-7 text-foreground">
+                          <Message key={item.id} from={item.role}>
+                            <Message.Content>
+                              {item.thinking ? (
+                                <Message.Status>Thinking</Message.Status>
+                              ) : (
+                                <Message.Bubble>
+                                  <Message.BubbleContent>
                                     {renderMessageContent(item.content)}
-                                  </div>
-                                )}
-                                {item.role === 'assistant' && item.toolCalls.length > 0 ? (
-                                  <div className="mt-5 flex flex-wrap gap-2.5">
-                                    {item.toolCalls.map((toolCall, index) => {
-                                      const key = toolCallKey(item.id, index);
-                                      const execution = toolCallState[key];
-                                      const status = execution?.status ?? toolCall.status;
-                                      return (
-                                        <div className="space-y-1" key={key}>
-                                          <Button
-                                            isDisabled={
-                                              status === 'running' ||
-                                              status === 'completed' ||
-                                              status === 'needs-input'
-                                            }
-                                            onPress={() => {
-                                              void handleToolCall(toolCall, item.id, index);
-                                            }}
-                                            variant={
-                                              status === 'completed' ? 'secondary' : 'primary'
-                                            }
-                                          >
-                                            {toolCallLabel(toolCall, status)}
-                                          </Button>
-                                          {execution?.error ? (
-                                            <p className="text-xs text-destructive">
-                                              {execution.error}
-                                            </p>
-                                          ) : null}
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                ) : null}
-                              </Card.Content>
-                            </Card>
-                            {item.role === 'user' ? <MessageAvatar role="user" /> : null}
-                          </div>
+                                  </Message.BubbleContent>
+                                </Message.Bubble>
+                              )}
+                              {item.toolCalls.length > 0 ? (
+                                <div className="flex flex-wrap gap-2">
+                                  {item.toolCalls.map((toolCall, index) => {
+                                    const key = toolCallKey(item.id, index);
+                                    const execution = toolCallState[key];
+                                    const status = execution?.status ?? toolCall.status;
+                                    return (
+                                      <div className="space-y-1" key={key}>
+                                        <Button
+                                          size="sm"
+                                          isDisabled={
+                                            status === 'running' ||
+                                            status === 'completed' ||
+                                            status === 'needs-input'
+                                          }
+                                          onPress={() => {
+                                            void handleToolCall(toolCall, item.id, index);
+                                          }}
+                                          variant={status === 'completed' ? 'secondary' : 'primary'}
+                                        >
+                                          {toolCallLabel(toolCall, status)}
+                                        </Button>
+                                        {execution?.error ? (
+                                          <p className="text-xs text-destructive">
+                                            {execution.error}
+                                          </p>
+                                        ) : null}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ) : null}
+                              {item.role === 'assistant' && !item.thinking ? (
+                                <Message.Actions>
+                                  <Message.Action label="Copy" copy={item.content} />
+                                </Message.Actions>
+                              ) : null}
+                            </Message.Content>
+                          </Message>
                         ))}
                       </div>
                     )}
@@ -825,7 +611,7 @@ export function AssistantExperience({
                 </ScrollShadow>
 
                 <div className="shrink-0 px-2 pb-2 pt-4 md:px-4">
-                  <div className="w-full">{composerPanel}</div>
+                  <div className="mx-auto w-full max-w-3xl">{composerPanel}</div>
                 </div>
               </>
             )}
@@ -936,7 +722,7 @@ async function buildScopeContext(
       {
         resourceType: 'route',
         resourceId: 'vulnkb',
-        title: 'Vulnerability KB',
+        title: 'Vulnerabilities',
         snippet: 'Look up curated vulnerability details.',
         url: '/vulnkb',
       },

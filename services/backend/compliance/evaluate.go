@@ -15,6 +15,13 @@ import (
 	"github.com/uptrace/bun"
 )
 
+func vulnerabilityNoun(count int) string {
+	if count == 1 {
+		return "vulnerability"
+	}
+	return "vulnerabilities"
+}
+
 // EvaluatePolicy runs a policy's rules against a list of vulnerabilities.
 func EvaluatePolicy(policy *models.OrgPolicy, vulns []models.Vulnerability) (string, models.ViolationList) {
 	var violations models.ViolationList
@@ -41,14 +48,14 @@ func EvaluatePolicy(policy *models.OrgPolicy, vulns []models.Vulnerability) (str
 			if float64(count) > rule.Value {
 				violations = append(violations, models.Violation{
 					Rule:    rule,
-					Message: fmt.Sprintf("%d %s vulnerabilities found (max allowed: %d)", count, strings.ToUpper(rule.Severity), int(rule.Value)),
+					Message: fmt.Sprintf("%d %s %s found (max allowed: %d)", count, strings.ToUpper(rule.Severity), vulnerabilityNoun(count), int(rule.Value)),
 				})
 			}
 		case "max_total":
 			if float64(len(vulns)) > rule.Value {
 				violations = append(violations, models.Violation{
 					Rule:    rule,
-					Message: fmt.Sprintf("%d total vulnerabilities (max allowed: %d)", len(vulns), int(rule.Value)),
+					Message: fmt.Sprintf("%d total %s (max allowed: %d)", len(vulns), vulnerabilityNoun(len(vulns)), int(rule.Value)),
 				})
 			}
 		case "require_fix":

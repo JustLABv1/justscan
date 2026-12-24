@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import * as Aria from 'react-aria-components';
-import { ChevronLeft, ChevronRight, CalendarDays, ChevronDown } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
 import { useOverlayPortal } from './overlay-portal';
@@ -195,11 +195,37 @@ const calendarParts = {
 };
 export const Calendar = Object.assign(Aria.Calendar, calendarParts);
 export const RangeCalendar = Object.assign(Aria.RangeCalendar, calendarParts);
+const stepButton =
+  'grid size-8 shrink-0 place-items-center text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50';
 export const NumberField = Object.assign(Aria.NumberField, {
-  Group: Aria.Group,
-  Input: Aria.Input,
-  IncrementButton: (props: Aria.ButtonProps) => <Aria.Button slot="increment" {...props} />,
-  DecrementButton: (props: Aria.ButtonProps) => <Aria.Button slot="decrement" {...props} />,
+  Group: ({ className, ...props }: Omit<Aria.GroupProps, 'className'> & { className?: string }) => (
+    <Aria.Group
+      className={cn(
+        'mt-1.5 flex h-8 items-center overflow-hidden rounded-lg border border-input bg-transparent focus-within:border-ring dark:bg-input/30',
+        className
+      )}
+      {...props}
+    />
+  ),
+  Input: ({ className, ...props }: Omit<Aria.InputProps, 'className'> & { className?: string }) => (
+    <Aria.Input
+      className={cn(
+        'h-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm tabular-nums outline-none',
+        className
+      )}
+      {...props}
+    />
+  ),
+  IncrementButton: () => (
+    <Aria.Button slot="increment" className={stepButton}>
+      <Plus aria-hidden className="size-3.5" />
+    </Aria.Button>
+  ),
+  DecrementButton: () => (
+    <Aria.Button slot="decrement" className={stepButton}>
+      <Minus aria-hidden className="size-3.5" />
+    </Aria.Button>
+  ),
 });
 export const ColorPicker = Object.assign(
   function ColorPicker({ children, ...props }: Aria.ColorPickerProps) {

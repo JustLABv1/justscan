@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 
-import { Button, Card, Chip, Label, ProgressBar, Typography } from '@/components/ui';
+import { Button, Card, Chip, ProgressBar, Typography } from '@/components/ui';
 import {
   AiContentGenerator01Icon,
   Building04Icon,
@@ -46,7 +46,7 @@ function buildWorkspaceTour(includeAssistant: boolean): Tour[] {
       icon: <Building04Icon size={18} />,
       title: 'Workspaces',
       content:
-        'At the top of the sidebar you can switch between your personal workspace and any organizations you belong to. Changing workspace updates the scope of the data you are working with throughout JustScan.',
+        'At the top left you can switch between your personal workspace and any organizations you belong to. Changing workspace updates the scope of the data you are working with throughout JustScan.',
     },
     {
       route: '/dashboard',
@@ -80,7 +80,7 @@ function buildWorkspaceTour(includeAssistant: boolean): Tour[] {
       route: '/git-repositories',
       selector: DEFAULT_STEP_SELECTOR,
       icon: <GitBranchIcon size={18} />,
-      title: 'Git repositories',
+      title: 'Repositories',
       content:
         'Connect Git repositories to discover container images declared in supported manifests. You can scan discovered workloads right away or schedule recurring discovery and scanning.',
     },
@@ -88,9 +88,9 @@ function buildWorkspaceTour(includeAssistant: boolean): Tour[] {
       route: '/helm',
       selector: DEFAULT_STEP_SELECTOR,
       icon: <PackageIcon size={18} />,
-      title: 'Helm Scan',
+      title: 'Helm charts',
       content:
-        'Use Helm Scan to inspect Helm charts and release artifacts. This page is the place to submit a chart and review package-level risk before deployment.',
+        'Use Helm charts to inspect Helm charts and release artifacts. This page is the place to submit a chart and review package-level risk before deployment.',
     },
     {
       route: '/watchlist',
@@ -104,9 +104,9 @@ function buildWorkspaceTour(includeAssistant: boolean): Tour[] {
       route: '/vulnkb',
       selector: DEFAULT_STEP_SELECTOR,
       icon: <ShieldKeyIcon size={18} />,
-      title: 'Vulnerability KB',
+      title: 'Vulnerabilities',
       content:
-        'Vulnerability KB is your research space for known vulnerabilities. Open it when you need background, affected packages, and remediation context for a CVE.',
+        'Vulnerabilities is your research space for known vulnerabilities. Open it when you need background, affected packages, and remediation context for a CVE.',
     },
     {
       route: '/suppressions',
@@ -225,12 +225,6 @@ function HeroTourCard({
             size="sm"
             value={progressValue}
           >
-            <div className="flex items-center justify-between gap-3">
-              <Label className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
-                Tour progress
-              </Label>
-              <ProgressBar.Output className="text-xs text-muted-foreground" />
-            </div>
             <ProgressBar.Track>
               <ProgressBar.Fill />
             </ProgressBar.Track>

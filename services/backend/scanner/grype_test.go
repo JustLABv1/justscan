@@ -233,3 +233,42 @@ func assertHasKBRef(t *testing.T, refs []models.KBRef, wantURL string) {
 	}
 	t.Fatalf("expected KB reference %q in %#v", wantURL, refs)
 }
+
+func TestGrypeSeverityFollowsTheMatchNotTheUpstreamRecord(t *testing.T) {
+	match := func(severity string) GrypeMatch {
+		var m GrypeMatch
+		m.Vulnerability.ID, m.Vulnerability.Severity = "CVE-2026-1", severity
+		m.Vulnerability.Namespace = "debian:distro:debian:12"
+		m.RelatedVulnerabilities = []GrypeVulnerabilityMetadata{{ID: "CVE-2026-1", Namespace: "nvd:cpe", Severity: "Critical"}}
+		m.Artifact.Name, m.Artifact.Version = "apt", "1.0"
+		return m
+	}
+	for severity, want := range map[string]string{"Negligible": models.SeverityLow, "Medium": models.SeverityMedium, "Unknown": models.SeverityCritical} {
+		vulns := ParseGrypeVulnerabilities(&GrypeOutput{Matches: []GrypeMatch{match(severity)}}, uuid.New())
+		if len(vulns) != 1 || vulns[0].Severity != want {
+			t.Errorf("%s became %+v, want %s", severity, vulns, want)
+		}
+	}
+}
+
+func TestLocalScannersKeepEveryInstalledVersion(t *testing.T) {
+	trivy := &TrivyOutput{Results: []TrivyResult{{Vulnerabilities: []TrivyVuln{
+		{VulnerabilityID: "CVE-2026-1", PkgName: "minimatch", InstalledVersion: "3.0.0", FixedVersion: "3.0.5"},
+		{VulnerabilityID: "CVE-2026-1", PkgName: "minimatch", InstalledVersion: "9.0.0", FixedVersion: "9.0.5"},
+		{VulnerabilityID: "CVE-2026-2", PkgName: "openssl", InstalledVersion: "1:3.0.1"},
+	}}}}
+	var grype GrypeOutput
+	for _, row := range [][3]string{{"CVE-2026-1", "minimatch", "9.0.0"}, {"CVE-2026-2", "openssl", "3.0.1"}, {"CVE-2026-3", "tar", "6.0.0"}, {"CVE-2026-3", "tar", "7.0.0"}} {
+		var m GrypeMatch
+		m.Vulnerability.ID, m.Vulnerability.Severity = row[0], "High"
+		m.Artifact.Name, m.Artifact.Version = row[1], row[2]
+		grype.Matches = append(grype.Matches, m)
+	}
+	merged := MergeLocalScannerFindings(ParseVulnerabilities(trivy, uuid.New()), ParseGrypeVulnerabilities(&grype, uuid.New()))
+	if len(merged) != 5 {
+		t.Fatalf("got %d findings, want 5: %+v", len(merged), merged)
+	}
+	if merged[0].Severity == models.SeverityHigh || merged[1].Severity != models.SeverityHigh {
+		t.Fatal("the Grype result was merged into the wrong version")
+	}
+}

@@ -1,7 +1,9 @@
 package scans
 
 import (
+	"cmp"
 	"net/http"
+	"slices"
 
 	"justscan-backend/pkg/models"
 
@@ -54,6 +56,30 @@ type compareVuln struct {
 	Severity         string  `bun:"severity" json:"severity"`
 	Title            string  `bun:"title" json:"title"`
 	CVSSScore        float64 `bun:"cvss_score" json:"cvss_score"`
+}
+
+var compareSeverityRank = map[string]int{
+	models.SeverityCritical: 0,
+	models.SeverityHigh:     1,
+	models.SeverityMedium:   2,
+	models.SeverityLow:      3,
+}
+
+func sortCompareVulns(vulns []compareVuln) {
+	rank := func(severity string) int {
+		if value, ok := compareSeverityRank[severity]; ok {
+			return value
+		}
+		return len(compareSeverityRank)
+	}
+	slices.SortFunc(vulns, func(a, b compareVuln) int {
+		return cmp.Or(
+			cmp.Compare(rank(a.Severity), rank(b.Severity)),
+			cmp.Compare(b.CVSSScore, a.CVSSScore),
+			cmp.Compare(a.VulnID, b.VulnID),
+			cmp.Compare(a.PkgName, b.PkgName),
+		)
+	})
 }
 
 // Compare compares vulnerabilities of two scans identified by query params `a` and `b`.
@@ -132,6 +158,11 @@ func Compare(db *bun.DB) gin.HandlerFunc {
 			case models.SeverityHigh:
 				addedHigh++
 			}
+		}
+
+		// Map iteration is random; the most severe findings come first instead.
+		for _, list := range [][]compareVuln{added, removed, unchanged} {
+			sortCompareVulns(list)
 		}
 
 		if added == nil {

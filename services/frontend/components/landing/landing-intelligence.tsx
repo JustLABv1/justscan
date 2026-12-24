@@ -2,7 +2,7 @@
 
 import { LandingButtonLink } from '@/components/landing/landing-controls';
 import { LandingReveal } from '@/components/landing/landing-motion';
-import { Button, Card, Chip, Link } from '@/components/ui';
+import { Card, Chip, Link } from '@/components/ui';
 import {
   ArrowUpRight01Icon,
   CheckmarkCircle02Icon,
@@ -75,7 +75,10 @@ export function LandingIntelligenceSection() {
               showArrow
               size="lg"
             />
-            <Link className="inline-flex items-center gap-1.5 text-sm text-muted-foreground" href="/docs">
+            <Link
+              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
+              href="/docs"
+            >
               Read the workflow
               <ArrowUpRight01Icon aria-hidden size={14} />
             </Link>
@@ -127,12 +130,12 @@ export function LandingIntelligenceSection() {
             <ul className="landing-intelligence-list" aria-label="Recent CVE intelligence changes">
               {INTELLIGENCE_EVENTS.map((item, index) => (
                 <li key={item.cve}>
-                  <Button
-                    fullWidth
-                    className={`landing-intelligence-row landing-intelligence-enter landing-intelligence-enter-${index + 1}`}
+                  <button
+                    type="button"
+                    aria-pressed={selected === index}
+                    className={`w-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50 landing-intelligence-row landing-intelligence-enter landing-intelligence-enter-${index + 1}`}
                     data-selected={selected === index}
-                    variant="ghost"
-                    onPress={() => setSelected(index)}
+                    onClick={() => setSelected(index)}
                   >
                     <span
                       className="landing-intelligence-marker"
@@ -147,8 +150,10 @@ export function LandingIntelligenceSection() {
                         <span>{item.packageName}</span>
                       </span>
                     </span>
-                    <span className="whitespace-nowrap text-xs text-muted-foreground">{item.time}</span>
-                  </Button>
+                    <span className="whitespace-nowrap text-xs text-muted-foreground">
+                      {item.time}
+                    </span>
+                  </button>
                 </li>
               ))}
             </ul>

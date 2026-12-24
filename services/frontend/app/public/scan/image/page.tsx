@@ -114,7 +114,7 @@ function HistoryRow({ record }: { record: PublicScanRecord }) {
             high={record.high_count}
             medium={record.medium_count}
             low={record.low_count}
-            className="hidden sm:flex"
+            className="hidden sm:block"
           />
         ) : null}
         <span className="shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground">
@@ -299,7 +299,7 @@ export default function PublicImageScanPage() {
             <StatusDot tone="success" className="size-1.5" />
             Free to use · No account needed
           </p>
-          <h1 className="bg-gradient-to-b from-foreground to-foreground/60 bg-clip-text text-3xl font-semibold tracking-tight text-transparent sm:text-5xl">
+          <h1 className="bg-gradient-to-b from-foreground to-foreground/60 bg-clip-text pb-1 text-3xl font-semibold tracking-tight text-balance text-transparent sm:text-5xl">
             Find vulnerabilities in any public image
           </h1>
           <p className="mx-auto max-w-lg text-sm text-muted-foreground sm:text-base">

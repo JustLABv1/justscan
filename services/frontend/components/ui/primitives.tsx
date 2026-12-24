@@ -68,12 +68,19 @@ export const Header = Aria.Header;
 export const Label = ({ className, ...props }: React.ComponentProps<typeof Aria.Label>) => (
   <Aria.Label
     data-slot="label"
-    className={typeof className === 'function' ? className : cn('block', className)}
+    className={
+      typeof className === 'function' ? className : cn('block text-sm font-medium', className)
+    }
     {...props}
   />
 );
-export const Description = (props: React.ComponentProps<typeof Aria.Text>) => (
-  <Aria.Text data-slot="description" slot="description" {...props} />
+export const Description = ({ className, ...props }: React.ComponentProps<typeof Aria.Text>) => (
+  <Aria.Text
+    data-slot="description"
+    slot="description"
+    className={cn('text-xs text-muted-foreground', className)}
+    {...props}
+  />
 );
 export const FieldError = Aria.FieldError;
 export const Form = Aria.Form;
@@ -410,8 +417,15 @@ export const TextArea = ({
 );
 export const TextField = ({
   fullWidth: _fullWidth,
+  className,
   ...props
-}: Aria.TextFieldProps & { fullWidth?: boolean }) => <Aria.TextField {...props} />;
+}: Aria.TextFieldProps & { fullWidth?: boolean }) => (
+  // A gap, so a label, its control and its hint never touch. A hidden label takes no room.
+  <Aria.TextField
+    className={cn('flex flex-col gap-1.5', typeof className === 'string' && className)}
+    {...props}
+  />
+);
 /** The `aria-label` of the first descendant element that carries one. */
 function findInputAriaLabel(node: unknown): string | undefined {
   if (!React.isValidElement<{ children?: React.ReactNode; 'aria-label'?: string }>(node)) {
@@ -440,7 +454,7 @@ export const SearchField = Object.assign(
       (props['aria-labelledby'] ? undefined : findInputAriaLabel(props.children));
     return (
       <Aria.SearchField
-        className={cn('min-w-0', typeof className === 'string' && className)}
+        className={cn('group/search min-w-0', typeof className === 'string' && className)}
         {...props}
         aria-label={ariaLabel}
       />
@@ -472,7 +486,7 @@ export const SearchField = Object.assign(
       <Aria.Button
         aria-label="Clear search"
         className={cn(
-          'rounded p-1 text-muted-foreground',
+          'rounded p-1 text-muted-foreground group-data-[empty]/search:invisible',
           typeof className === 'string' && className
         )}
         {...props}
@@ -615,45 +629,6 @@ function SwitchControl({ className }: { className?: string; children?: React.Rea
     />
   );
 }
-export const RadioGroup = ({
-  variant: _variant,
-  ...props
-}: Aria.RadioGroupProps & { variant?: string }) => <Aria.RadioGroup {...props} />;
-export const Radio = Object.assign(
-  function Radio({ className, ...props }: React.ComponentProps<typeof Aria.Radio>) {
-    return (
-      <Aria.Radio
-        className={cn(
-          'group flex cursor-pointer items-center gap-2 text-sm',
-          typeof className === 'string' && className
-        )}
-        {...props}
-      />
-    );
-  },
-  {
-    Control: ({ children, className, ...props }: React.ComponentProps<'span'>) => (
-      <span
-        className={cn(
-          'flex size-4 items-center justify-center rounded-full border border-input dark:bg-input/30 group-data-[selected]:border-primary group-data-[selected]:bg-primary group-data-[selected]:text-primary-foreground',
-          className
-        )}
-        {...props}
-      >
-        {children}
-      </span>
-    ),
-    Indicator: ({ className }: { className?: string }) => (
-      <span
-        className={cn(
-          'size-2 rounded-full bg-current opacity-0 group-data-[selected]:opacity-100',
-          className
-        )}
-      />
-    ),
-    Content: part('span'),
-  }
-);
 export const ToggleButton = ({
   className,
   variant: _variant,

@@ -1,15 +1,15 @@
 'use client';
 
-import Link from 'next/link';
 import { useConfirmDialog } from '@/components/confirm-dialog';
 import { ManageSuppressionAccessModal } from '@/components/suppressions/manage-suppression-access-modal';
 import { useToast } from '@/components/toast';
 import { OwnershipBadge, SuppressionSourceBadge } from '@/components/ui/badges';
 import { FormAlert } from '@/components/ui/form-alert';
-import { fieldSelectTriggerClassName } from '@/components/ui/form-styles';
 import { LoadableCollectionState } from '@/components/ui/loadable-collection-state';
 import { FilterChips } from '@/components/ui/filter-chips';
 import { StatusLabel, type StatusDotTone } from '@/components/ui/status-dot';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ListToolbar } from '@/components/ui/list-panel';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
 import { useClientAuth } from '@/hooks/use-client-auth';
@@ -94,7 +94,6 @@ function DigestLine({ digest, label = 'Digest' }: { digest: string; label?: stri
 }
 
 const LIMIT = 50;
-const selectTriggerCls = fieldSelectTriggerClassName;
 
 export default function SuppressionsPage() {
   const router = useRouter();
@@ -345,98 +344,77 @@ export default function SuppressionsPage() {
     <PageContainer>
       <PageHeader
         title="Suppressions"
-        description="Manage vulnerability suppressions across all images."
+        description="Findings you have reviewed and decided not to act on, with the reason."
       />
 
       <>
         <Card className="gap-0 overflow-hidden py-0">
           {/* Filters only help once there is something to filter. */}
-          <Card.Header
-            className="space-y-3 border-b p-4"
-            hidden={!loading && !error && total === 0 && !searchQuery && !statusFilter}
-          >
-            <FilterChips
-              label="Filter suppressions by status"
-              onSelect={selectStatus}
-              items={[
-                { id: 'all', label: 'All' },
-                ...Object.entries(STATUS_LABEL).map(([id, label]) => ({ id, label })),
-              ].map((option) => ({
-                ...option,
-                active: (statusFilter || 'all') === option.id,
-              }))}
-            >
-              {pluralize(total, 'suppression')}
-            </FilterChips>
-            <SearchField name="suppressions-search" variant="secondary" className="w-full">
-              <SearchField.Group>
-                <SearchField.SearchIcon />
-                <SearchField.Input
-                  aria-label="Search suppressions by CVE ID"
-                  placeholder="Search CVE ID..."
+          {!loading && !error && total === 0 && !searchQuery && !statusFilter ? null : (
+            <ListToolbar
+              search={
+                <SearchField
                   value={searchQuery}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setSearchQuery(v);
+                  onChange={(value) => {
+                    setSearchQuery(value);
                     if (debounceRef.current) clearTimeout(debounceRef.current);
                     debounceRef.current = setTimeout(() => {
                       setPage(1);
-                      load(1, statusFilter, v);
+                      load(1, statusFilter, value);
                     }, 300);
                   }}
+                  name="suppressions-search"
+                  variant="secondary"
+                  className="w-full"
+                >
+                  <SearchField.Group>
+                    <SearchField.SearchIcon />
+                    <SearchField.Input
+                      aria-label="Search suppressions by CVE ID"
+                      placeholder="Search CVE ID..."
+                    />
+                    <SearchField.ClearButton />
+                  </SearchField.Group>
+                </SearchField>
+              }
+              filters={
+                <FilterChips
+                  label="Filter suppressions by status"
+                  onSelect={selectStatus}
+                  items={[
+                    { id: 'all', label: 'All' },
+                    ...Object.entries(STATUS_LABEL).map(([id, label]) => ({ id, label })),
+                  ].map((option) => ({
+                    ...option,
+                    active: (statusFilter || 'all') === option.id,
+                  }))}
                 />
-                <SearchField.ClearButton />
-              </SearchField.Group>
-            </SearchField>
-          </Card.Header>
+              }
+            />
+          )}
           <LoadableCollectionState
             emptyState={
-              <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
-                <SecurityLockIcon size={32} className="text-muted-foreground" />
-                <p className="text-sm font-medium text-foreground">
-                  {searchQuery || statusFilter
-                    ? 'No suppressions match your filters'
-                    : 'No suppressions yet'}
-                </p>
-                <p className="max-w-md text-sm text-muted-foreground">
-                  {searchQuery || statusFilter
-                    ? 'Try another status or search term.'
-                    : 'Suppress a finding from a scan to acknowledge a known vulnerability.'}
-                </p>
-                {searchQuery || statusFilter ? (
-                  <Button
-                    variant="secondary"
-                    onPress={() => {
+              searchQuery || statusFilter ? (
+                <EmptyState
+                  icon={<SecurityLockIcon />}
+                  title="No suppressions match your filters"
+                  description="Try another status or search term."
+                  action={{
+                    label: 'Clear filters',
+                    onClick: () => {
                       setSearchQuery('');
-                      setStatusFilter('');
-                      setPage(1);
-                    }}
-                  >
-                    Clear filters
-                  </Button>
-                ) : (
-                  <>
-                    <ol className="flex flex-col gap-2 text-left text-sm sm:flex-row sm:gap-6">
-                      {['Open a scan', 'Pick a finding', 'Suppress it with a reason'].map(
-                        (step, index) => (
-                          <li key={step} className="flex items-center gap-2 text-muted-foreground">
-                            <span
-                              aria-hidden
-                              className="flex size-6 shrink-0 items-center justify-center rounded-full bg-brand/15 text-xs font-semibold text-brand"
-                            >
-                              {index + 1}
-                            </span>
-                            {step}
-                          </li>
-                        )
-                      )}
-                    </ol>
-                    <Button asChild variant="secondary">
-                      <Link href="/scans">Go to scans</Link>
-                    </Button>
-                  </>
-                )}
-              </div>
+                      selectStatus('all');
+                    },
+                  }}
+                />
+              ) : (
+                <EmptyState
+                  icon={<SecurityLockIcon />}
+                  title="No suppressions yet"
+                  description="Open a scan, pick a finding, and suppress it with a reason. It then stops counting against policies."
+                  action={{ label: 'Go to scans', onClick: () => router.push('/scans') }}
+                />
+              )
             }
             error={error || undefined}
             errorTitle="Suppressions loading failed"

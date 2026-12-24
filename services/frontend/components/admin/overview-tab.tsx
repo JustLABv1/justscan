@@ -3,33 +3,13 @@
 import { StatStrip, StatStripItem } from '@/components/ui/stat-strip';
 import { StatusDot, StatusTag } from '@/components/ui/status-dot';
 import { auditActor, parseAuditDetails } from '@/components/admin/audit-format';
-import {
-  Bar as EvilBar,
-  EvilBarChart,
-  Grid as EvilBarGrid,
-  Tooltip as EvilBarTooltip,
-  XAxis as EvilBarXAxis,
-  YAxis as EvilBarYAxis,
-} from '@/components/evilcharts/charts/bar-chart';
-import {
-  Line as EvilLine,
-  EvilLineChart,
-  Grid as EvilLineGrid,
-  Tooltip as EvilLineTooltip,
-  XAxis as EvilLineXAxis,
-  YAxis as EvilLineYAxis,
-} from '@/components/evilcharts/charts/line-chart';
-import {
-  CHART_TONES,
-  SEVERITY_SERIES,
-  formatChartDate,
-  singleSeriesConfig,
-  typedChartConfigFromSeries,
-} from '@/components/ui/chart-adapter';
+import { ChartEmpty } from '@/components/ui/chart-parts';
+import { ParticleTrend } from '@/components/ui/particle-trend';
+import { SeverityTrend } from '@/components/ui/severity-trend';
 import { StatusAlert } from '@/components/ui/form-alert';
 import { ChartSkeleton } from '@/components/ui/skeleton';
 import { getAdminDashboard } from '@/lib/api/admin';
-import type { AdminDashboard, AdminDashboardVulnerabilityTrendPoint } from '@/lib/api/types/admin';
+import type { AdminDashboard } from '@/lib/api/types/admin';
 import { APP_COPYRIGHT, APP_FRONTEND_VERSION } from '@/lib/build-info';
 import { deferEffect } from '@/lib/defer-effect';
 import { fullDate, timeAgo } from '@/lib/time';
@@ -46,85 +26,6 @@ function formatCompact(value: number) {
 
 function formatLatency(value: number) {
   return `${Math.round(value)}ms`;
-}
-
-function ScanVolumeChart({ data }: { data: { date: string; value: number }[] }) {
-  if (data.length < 2) {
-    return (
-      <div className="flex min-h-[176px] items-center justify-center text-sm text-muted-foreground">
-        Not enough trend data yet.
-      </div>
-    );
-  }
-
-  return (
-    <div className="h-[272px] w-full overflow-hidden rounded-lg">
-      <EvilLineChart
-        data={data}
-        config={singleSeriesConfig('value', 'Scans', CHART_TONES.accent.dark)}
-        className="h-full !aspect-auto"
-        chartProps={{ margin: { top: 8, right: 8, left: -18, bottom: 0 } }}
-      >
-        <EvilLineGrid stroke="var(--border)" />
-        <EvilLineXAxis
-          dataKey="date"
-          tickFormatter={(value: string) => formatChartDate(value)}
-          minTickGap={30}
-        />
-        <EvilLineYAxis />
-        <EvilLineTooltip variant="frosted-glass" roundness="lg" />
-        <EvilLine dataKey="value" curveType="monotone" />
-      </EvilLineChart>
-    </div>
-  );
-}
-
-function VulnerabilityTrendBars({ data }: { data: AdminDashboardVulnerabilityTrendPoint[] }) {
-  const series = data.slice(-12).map((point) => ({
-    ...point,
-    label: new Date(point.date).toLocaleDateString('en', { month: 'short', day: 'numeric' }),
-  }));
-
-  if (series.length === 0) {
-    return (
-      <div className="flex min-h-[212px] items-center justify-center text-sm text-muted-foreground">
-        No finalized vulnerability trend data yet.
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="h-[272px] w-full overflow-hidden rounded-lg">
-        <EvilBarChart
-          data={series}
-          config={typedChartConfigFromSeries(SEVERITY_SERIES)}
-          className="h-full !aspect-auto"
-          stackType="stacked"
-        >
-          <EvilBarGrid stroke="var(--border)" vertical={false} />
-          <EvilBarXAxis dataKey="label" />
-          <EvilBarYAxis />
-          <EvilBarTooltip variant="frosted-glass" roundness="lg" />
-          {SEVERITY_SERIES.map((severity) => (
-            <EvilBar key={severity.key} dataKey={severity.key} variant="default" />
-          ))}
-        </EvilBarChart>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        {SEVERITY_SERIES.map((severity) => (
-          <StatusTag key={severity.key} className="text-xs text-muted-foreground">
-            <span
-              className="mr-1.5 inline-block size-2 rounded-full"
-              style={{ background: severity.color }}
-            />
-            {severity.label}
-          </StatusTag>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 export function OverviewTab() {
@@ -366,12 +267,12 @@ export function OverviewTab() {
             </div>
           </Card.Header>
           <Card.Content className="pb-3 pt-2">
-            <ScanVolumeChart data={sparkData} />
+            <ParticleTrend label="Scans per day" valueLabel="Scans" data={sparkData} height={310} />
           </Card.Content>
         </Card>
 
-        <Card>
-          <Card.Header className="flex items-start justify-between gap-3">
+        <Card className="gap-0 overflow-hidden pb-0">
+          <Card.Header className="flex items-start justify-between gap-3 border-b border-border pb-4">
             <div>
               <Card.Title>Vulnerability trend</Card.Title>
               <Card.Description>
@@ -383,9 +284,16 @@ export function OverviewTab() {
               <Link.Icon />
             </Link>
           </Card.Header>
-          <Card.Content className="pb-3 pt-2">
-            <VulnerabilityTrendBars data={dashboard.vulnerability_trends} />
-          </Card.Content>
+          {dashboard.vulnerability_trends.length > 0 ? (
+            <SeverityTrend data={dashboard.vulnerability_trends} days={30} />
+          ) : (
+            <Card.Content className="py-4">
+              <ChartEmpty
+                title="No finished scans yet"
+                description="The trend appears after the first scans finish."
+              />
+            </Card.Content>
+          )}
         </Card>
       </div>
 

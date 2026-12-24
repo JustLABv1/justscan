@@ -5,6 +5,7 @@ import { useToast } from '@/components/toast';
 import { FormAlert } from '@/components/ui/form-alert';
 import { FormField } from '@/components/ui/form-field';
 import { LoadableCollectionState } from '@/components/ui/loadable-collection-state';
+import { ListPanel, ListToolbar } from '@/components/ui/list-panel';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { RowActionsMenu } from '@/components/ui/row-actions-menu';
 import {
@@ -272,6 +273,7 @@ export default function OrgsPage() {
         emptyState={
           <EmptyState
             icon={<UserGroupIcon size={28} />}
+            framed
             title="No organizations yet"
             description="Create an organization to share scans, policies, and settings with your team."
             action={{ label: 'Create organization', onClick: modal.open }}
@@ -284,21 +286,27 @@ export default function OrgsPage() {
         loadingFallback={<ResourceGridSkeleton count={2} label="Loading organizations" />}
         retry={() => void load()}
       >
-        <div className="space-y-4">
+        <ListPanel>
           {showToolbar ? (
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <SearchField name="org-search" variant="secondary" className="min-w-0 flex-1">
-                <SearchField.Group>
-                  <SearchField.SearchIcon />
-                  <SearchField.Input
-                    aria-label="Search organizations"
-                    placeholder="Search organizations..."
-                    value={searchQuery}
-                    onChange={(event) => setSearchQuery(event.target.value)}
-                  />
-                  <SearchField.ClearButton />
-                </SearchField.Group>
-              </SearchField>
+            <ListToolbar
+              search={
+                <SearchField
+                  value={searchQuery}
+                  onChange={(value) => setSearchQuery(value)}
+                  name="org-search"
+                  variant="secondary"
+                >
+                  <SearchField.Group>
+                    <SearchField.SearchIcon />
+                    <SearchField.Input
+                      aria-label="Search organizations"
+                      placeholder="Search organizations..."
+                    />
+                    <SearchField.ClearButton />
+                  </SearchField.Group>
+                </SearchField>
+              }
+            >
               <Select
                 aria-label="Sort organizations"
                 className="w-full sm:w-48"
@@ -321,11 +329,10 @@ export default function OrgsPage() {
                   </ListBox>
                 </Select.Popover>
               </Select>
-            </div>
+            </ListToolbar>
           ) : null}
-
           {sortedOrgs.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 rounded-xl px-4 py-10 text-center ring-1 ring-foreground/10">
+            <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
               <p className="text-sm text-muted-foreground">No organizations match this search.</p>
               <Button size="sm" variant="secondary" onPress={() => setSearchQuery('')}>
                 Clear search
@@ -342,9 +349,7 @@ export default function OrgsPage() {
                   description={
                     org.description ? (
                       <span title={org.description}>{org.description}</span>
-                    ) : (
-                      <span className="italic">No description</span>
-                    )
+                    ) : undefined
                   }
                   footer={
                     <>
@@ -383,20 +388,9 @@ export default function OrgsPage() {
                   ) : null}
                 </ResourceGrid.Card>
               ))}
-              {/* A quiet way to add another workspace where the grid ends. */}
-              <li className="min-w-0">
-                <button
-                  type="button"
-                  onClick={modal.open}
-                  className="flex size-full min-h-28 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground outline-none transition-colors hover:border-foreground/30 hover:bg-muted/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <PlusSignIcon size={16} aria-hidden />
-                  New organization
-                </button>
-              </li>
             </ResourceGrid>
           )}
-        </div>
+        </ListPanel>
       </LoadableCollectionState>
 
       <Modal state={modal}>

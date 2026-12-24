@@ -16,6 +16,7 @@ import { Command } from '@/components/panelui/command';
 import {
   Building04Icon,
   DashboardSquare01Icon,
+  GitBranchIcon,
   GitCompareIcon,
   PackageIcon,
   PlusSignIcon,
@@ -61,7 +62,7 @@ type ResultItem =
 const QUICK_ACTIONS: CommandDescriptor[] = [
   {
     id: 'new-scan',
-    label: 'Start New Scan',
+    label: 'New scan',
     description: 'Open the dedicated scan creation flow.',
     href: '/scans/new',
     Icon: PlusSignIcon,
@@ -69,7 +70,7 @@ const QUICK_ACTIONS: CommandDescriptor[] = [
   },
   {
     id: 'compare-scans',
-    label: 'Compare Scans',
+    label: 'Compare scans',
     description: 'Open the diff view for two scan runs.',
     href: '/scans/compare',
     Icon: GitCompareIcon,
@@ -77,7 +78,7 @@ const QUICK_ACTIONS: CommandDescriptor[] = [
   },
   {
     id: 'watchlist',
-    label: 'Review Watchlist',
+    label: 'Open watchlist',
     description: 'Check recurring monitored images and stale coverage.',
     href: '/watchlist',
     Icon: ViewIcon,
@@ -103,8 +104,16 @@ const PAGE_COMMANDS: CommandDescriptor[] = [
     keywords: ['images', 'history', 'activity'],
   },
   {
+    id: 'git-repositories',
+    label: 'Repositories',
+    description: 'Images declared in your Git repositories.',
+    href: '/git-repositories',
+    Icon: GitBranchIcon,
+    keywords: ['git', 'gitops', 'repository', 'discovery'],
+  },
+  {
     id: 'helm',
-    label: 'Helm Scan',
+    label: 'Helm charts',
     description: 'Inspect chart scan runs and scan Helm sources.',
     href: '/helm',
     Icon: PackageIcon,
@@ -112,7 +121,7 @@ const PAGE_COMMANDS: CommandDescriptor[] = [
   },
   {
     id: 'vulnkb',
-    label: 'Vulnerability KB',
+    label: 'Vulnerabilities',
     description: 'Research CVEs, affected packages, and remediation context.',
     href: '/vulnkb',
     Icon: ShieldKeyIcon,
@@ -170,7 +179,7 @@ const PAGE_COMMANDS: CommandDescriptor[] = [
 
 const ADMIN_COMMAND: CommandDescriptor = {
   id: 'admin',
-  label: 'Admin',
+  label: 'Administration',
   description: 'Open the administrative control plane.',
   href: '/admin',
   Icon: Settings01Icon,

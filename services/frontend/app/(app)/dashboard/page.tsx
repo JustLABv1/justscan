@@ -1,17 +1,11 @@
 'use client';
 import { DashboardImageReview } from '@/components/dashboard/dashboard-image-review';
-import { ChevronRight } from 'lucide-react';
-import {
-  DashboardDrilldownKey,
-  DashboardDrilldownModal,
-} from '@/components/dashboard/dashboard-drilldown-modal';
+import { FindingsOverview } from '@/components/dashboard/findings-overview';
+import { AttentionPanel, type AttentionItem } from '@/components/dashboard/attention-panel';
+import { ChevronRight, Eye, GitBranch, RefreshCw, ShieldX, TriangleAlert } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import {
-  buildRecentActivityHref,
-  getRecentActivityBounds,
-  RECENT_ACTIVITY_RANGE_OPTIONS,
-  RecentActivityRange,
-} from '@/components/scans/recent-activity';
+import { QuickScan } from '@/components/scans/quick-scan';
+import type { RecentActivityRange } from '@/components/scans/recent-activity';
 import { StatusAlert } from '@/components/ui/form-alert';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { DashboardLoadingSkeleton } from '@/components/ui/skeleton';
@@ -28,114 +22,46 @@ import {
   openBackgroundProcessCenter,
   getTokenType,
   getUser,
-  listScans,
   listWatchlist,
-  Scan,
   ScannerHealth,
   WatchlistItem,
 } from '@/lib/api';
 import { getWatchlistPolicyAttentionItems } from '@/lib/watchlist-posture';
-import { Button, Card, useOverlayState } from '@/components/ui';
-import { StatusDot } from '@/components/ui/status-dot';
-import { StatStrip, StatStripItem } from '@/components/ui/stat-strip';
-import { ArrowRight01Icon } from 'hugeicons-react';
+import { Button } from '@/components/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { pluralize } from '@/lib/labels';
 import { isAbortError } from '@/lib/utils';
 
 const ScanOutcomeChart = dynamic(
   () => import('@/components/dashboard/dashboard-trends').then((module) => module.ScanOutcomeChart),
   {
-    loading: () => (
-      <div className="h-96 animate-pulse rounded-xl border border-border bg-muted/20" />
-    ),
+    loading: () => <div className="h-96 animate-pulse rounded-xl border bg-card" />,
   }
 );
 const VulnTrendChart = dynamic(
   () => import('@/components/dashboard/dashboard-trends').then((module) => module.VulnTrendChart),
   {
-    loading: () => (
-      <div className="h-96 animate-pulse rounded-xl border border-border bg-muted/20" />
-    ),
+    loading: () => <div className="h-96 animate-pulse rounded-xl border bg-card" />,
   }
 );
-const MonitoringCoverage = dynamic(
-  () =>
-    import('@/components/dashboard/monitoring-coverage').then(
-      (module) => module.MonitoringCoverage
-    ),
-  {
-    loading: () => (
-      <div className="h-96 animate-pulse rounded-xl border border-border bg-muted/20" />
-    ),
-  }
-);
-
 function toTimestamp(value?: string | null): number | null {
   if (!value) return null;
   const parsed = Date.parse(value);
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-type WatchlistCoverage = {
-  enabledCount: number;
-  scanned24hCount: number;
-  scanned7dCount: number;
-  staleItems: WatchlistItem[];
-  neverScannedCount: number;
-  coverage7d: number;
-  topSchedule: [string, number] | null;
-};
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-function getWatchlistCoverage(items: WatchlistItem[]): WatchlistCoverage {
+function getWatchlistCoverage(items: WatchlistItem[]) {
   const now = Date.now();
-  const dayMs = 24 * 60 * 60 * 1000;
-  const weekMs = 7 * dayMs;
-  const enabledItems = items.filter((item) => item.enabled);
-  const scanned24hCount = enabledItems.filter((item) => {
+  const enabled = items.filter((item) => item.enabled);
+  const fresh = enabled.filter((item) => {
     const scannedAt = toTimestamp(item.last_scanned_at);
-    return scannedAt != null && now - scannedAt <= dayMs;
-  }).length;
-  const scanned7dCount = enabledItems.filter((item) => {
-    const scannedAt = toTimestamp(item.last_scanned_at);
-    return scannedAt != null && now - scannedAt <= weekMs;
-  }).length;
-  const staleItems = enabledItems
-    .filter((item) => {
-      const scannedAt = toTimestamp(item.last_scanned_at);
-      return scannedAt == null || now - scannedAt > weekMs;
-    })
-    .sort((left, right) => {
-      const leftTime = toTimestamp(left.last_scanned_at) ?? 0;
-      const rightTime = toTimestamp(right.last_scanned_at) ?? 0;
-      return leftTime - rightTime;
-    });
-  const neverScannedCount = enabledItems.filter(
-    (item) => !toTimestamp(item.last_scanned_at)
-  ).length;
-  const scheduleCounts = enabledItems.reduce<Record<string, number>>((acc, item) => {
-    const schedule = item.schedule?.trim() || 'unscheduled';
-    acc[schedule] = (acc[schedule] ?? 0) + 1;
-    return acc;
-  }, {});
-  let topSchedule: [string, number] | null = null;
-  for (const entry of Object.entries(scheduleCounts)) {
-    if (!topSchedule || entry[1] > topSchedule[1]) {
-      topSchedule = entry;
-    }
-  }
-
-  return {
-    enabledCount: enabledItems.length,
-    scanned24hCount,
-    scanned7dCount,
-    staleItems,
-    neverScannedCount,
-    coverage7d:
-      enabledItems.length > 0 ? Math.round((scanned7dCount / enabledItems.length) * 100) : 0,
-    topSchedule,
-  };
+    return scannedAt != null && now - scannedAt <= WEEK_MS;
+  });
+  return { enabled: enabled.length, fresh: fresh.length };
 }
 
 function isScannerReady({
@@ -157,41 +83,10 @@ function isScannerReady({
   );
 }
 
-// ── page ─────────────────────────────────────────────────────────────
-/**
- * Critical + high per finalized scan on the two most recent days that have
- * evidence. Rising risk reads as bad (red), falling as good (green).
- */
-function trendBetweenLastTwoDays(points: DashboardVulnTrendPoint[]) {
-  const days = points.filter(
-    (point) => point.critical + point.high + point.medium + point.low + point.unknown > 0
-  );
-  if (days.length < 2) return null;
-  const previous = days[days.length - 2];
-  const latest = days[days.length - 1];
-  const before = previous.critical + previous.high;
-  const now = latest.critical + latest.high;
-  const since = new Date(previous.date).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-  });
-  if (before === 0 && now === 0) return null;
-  if (before === now) {
-    return { label: `vs ${since}`, tone: 'muted' as const, direction: 'flat' as const };
-  }
-  const change = before === 0 ? 100 : Math.round((Math.abs(now - before) / before) * 100);
-  return {
-    label: `${change}% vs ${since}`,
-    tone: now > before ? ('danger' as const) : ('success' as const),
-    direction: now > before ? ('up' as const) : ('down' as const),
-  };
-}
-
 export default function DashboardPage() {
   const router = useRouter();
   const workScope = useWorkScope();
   const scopeKey = workScope.kind === 'org' ? `org:${workScope.orgId}` : 'personal';
-  const drilldownModal = useOverlayState();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [trends, setTrends] = useState<DashboardTrendPoint[]>([]);
   const [trendError, setTrendError] = useState('');
@@ -199,7 +94,6 @@ export default function DashboardPage() {
   const [vulnTrendError, setVulnTrendError] = useState('');
   const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0);
   const [vulnTrendRefreshKey, setVulnTrendRefreshKey] = useState(0);
-  const [chartRefreshKey, setChartRefreshKey] = useState(0);
   const [vulnTrendPeriod, setVulnTrendPeriod] = useState(30);
   const [scanOutcomeRange, setScanOutcomeRange] = useState<RecentActivityRange>('30d');
   const [scanOutcomeLoading, setScanOutcomeLoading] = useState(false);
@@ -207,18 +101,9 @@ export default function DashboardPage() {
   const [scannerHealthError, setScannerHealthError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeDrilldown, setActiveDrilldown] = useState<DashboardDrilldownKey | null>(null);
-  const [recentActivityRange, setRecentActivityRange] = useState<RecentActivityRange>('24h');
-  const [modalScans, setModalScans] = useState<Scan[]>([]);
-  const [modalScansLoading, setModalScansLoading] = useState(false);
-  const [modalScansError, setModalScansError] = useState('');
   const [watchlistOverviewItems, setWatchlistOverviewItems] = useState<WatchlistItem[]>([]);
   const [watchlistOverviewLoading, setWatchlistOverviewLoading] = useState(true);
   const [watchlistOverviewError, setWatchlistOverviewError] = useState('');
-  const [watchlistOverviewRefreshKey, setWatchlistOverviewRefreshKey] = useState(0);
-  const [watchlistItems, setWatchlistItems] = useState<WatchlistItem[]>([]);
-  const [watchlistLoading, setWatchlistLoading] = useState(false);
-  const [watchlistError, setWatchlistError] = useState('');
   const dashboardRequestRef = useRef<{
     controller: AbortController;
     version: number;
@@ -234,11 +119,6 @@ export default function DashboardPage() {
     version: number;
   } | null>(null);
   const statsRefreshVersionRef = useRef(0);
-  const drilldownRequestRef = useRef<{
-    controller: AbortController;
-    version: number;
-  } | null>(null);
-  const drilldownRequestVersionRef = useRef(0);
   const currentUser = getUser() as { role?: string } | null;
   const isAdmin = currentUser?.role === 'admin' || getTokenType() === 'admin';
 
@@ -332,7 +212,6 @@ export default function DashboardPage() {
               : 'Failed to load scanner health'
           );
         }
-        setChartRefreshKey((current) => current + 1);
       })
       .finally(() => {
         if (dashboardRequestRef.current?.version !== requestVersion) return;
@@ -402,91 +281,7 @@ export default function DashboardPage() {
       cancelled = true;
       controller.abort();
     };
-  }, [scopeKey, watchlistOverviewRefreshKey]);
-
-  useEffect(() => {
-    drilldownRequestRef.current?.controller.abort();
-    if (!activeDrilldown || !drilldownModal.isOpen) {
-      drilldownRequestRef.current = null;
-      return;
-    }
-
-    const controller = new AbortController();
-    const requestVersion = ++drilldownRequestVersionRef.current;
-    drilldownRequestRef.current = { controller, version: requestVersion };
-
-    if (activeDrilldown === 'watchlist' || activeDrilldown === 'watchlist_attention') {
-      listWatchlist({ signal: controller.signal })
-        .then((items) => {
-          if (drilldownRequestRef.current?.version !== requestVersion) return;
-          setWatchlistItems(
-            activeDrilldown === 'watchlist_attention'
-              ? getWatchlistPolicyAttentionItems(items)
-              : items
-          );
-        })
-        .catch((reason: unknown) => {
-          if (drilldownRequestRef.current?.version !== requestVersion || isAbortError(reason)) {
-            return;
-          }
-          setWatchlistItems([]);
-          setWatchlistError(
-            reason instanceof Error ? reason.message : 'Failed to load watchlist items'
-          );
-        })
-        .finally(() => {
-          if (drilldownRequestRef.current?.version !== requestVersion) return;
-          drilldownRequestRef.current = null;
-          setWatchlistLoading(false);
-        });
-      return () => {
-        if (drilldownRequestRef.current?.version === requestVersion) {
-          controller.abort();
-        }
-      };
-    }
-
-    const { from, to } = getRecentActivityBounds(recentActivityRange);
-
-    listScans(
-      1,
-      50,
-      undefined,
-      activeDrilldown === 'completed' ? 'completed' : undefined,
-      undefined,
-      undefined,
-      undefined,
-      from,
-      to,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { signal: controller.signal }
-    )
-      .then((result) => {
-        if (drilldownRequestRef.current?.version === requestVersion) {
-          setModalScans(result.data ?? []);
-        }
-      })
-      .catch((reason: unknown) => {
-        if (drilldownRequestRef.current?.version !== requestVersion || isAbortError(reason)) return;
-        setModalScans([]);
-        setModalScansError(reason instanceof Error ? reason.message : 'Failed to load scans');
-      })
-      .finally(() => {
-        if (drilldownRequestRef.current?.version !== requestVersion) return;
-        drilldownRequestRef.current = null;
-        setModalScansLoading(false);
-      });
-
-    return () => {
-      if (drilldownRequestRef.current?.version === requestVersion) {
-        controller.abort();
-      }
-    };
-  }, [activeDrilldown, drilldownModal.isOpen, recentActivityRange, scopeKey]);
+  }, [scopeKey, dashboardRefreshKey]);
 
   function handleVulnPeriodChange(days: number) {
     setVulnTrendError('');
@@ -538,25 +333,14 @@ export default function DashboardPage() {
 
   if (!stats) return null;
 
-  const criticalHighCount =
-    (stats.severity_totals.critical ?? 0) + (stats.severity_totals.high ?? 0);
-  const completedCount = stats.status_counts['completed'] ?? 0;
-  const criticalHighTrend = trendBetweenLastTwoDays(vulnTrends);
+  const activeScans = (stats.status_counts.running ?? 0) + (stats.status_counts.pending ?? 0);
   const watchlistCoverage = getWatchlistCoverage(watchlistOverviewItems);
   const watchlistAttentionCount = getWatchlistPolicyAttentionItems(watchlistOverviewItems).length;
-  const watchlistOverviewUnavailable = Boolean(watchlistOverviewError);
   const scannerReady = isScannerReady({
     isAdmin,
     scannerHealth,
     scannerHealthError,
   });
-  const displayedModalScans = modalScans;
-  const recentActivityRangeLabel =
-    RECENT_ACTIVITY_RANGE_OPTIONS.find((option) => option.id === recentActivityRange)?.label ??
-    'Last 24 hours';
-  const recentActivityHref = buildRecentActivityHref(recentActivityRange);
-  const dashboardActivity = stats.activity ?? { images_scanned_today: 0 };
-  const policyFailures = stats.policy_failures ?? { today: 0, last_3_days: 0, last_7_days: 0 };
   const gitRepositories = stats.git_repositories ?? {
     total: 0,
     enabled: 0,
@@ -574,210 +358,81 @@ export default function DashboardPage() {
     intelligence_changed_count: 0,
     intelligence_pending_count: 0,
   };
-  const activePolicySignals =
-    operations.blocked_policy_count +
-    operations.xray_blocked_count +
-    operations.org_policy_fail_count;
   const intelligencePendingCount = operations.intelligence_pending_count ?? 0;
-  function prepareDrilldown(card: DashboardDrilldownKey) {
-    if (card === 'watchlist' || card === 'watchlist_attention') {
-      setWatchlistLoading(true);
-      setWatchlistError('');
-      return;
-    }
+  const scannedImages = stats.severity_images ?? 0;
+  const watchlistUnavailable = watchlistOverviewLoading || Boolean(watchlistOverviewError);
 
-    setModalScansLoading(true);
-    setModalScansError('');
-  }
-
-  function openDrilldown(card: DashboardDrilldownKey) {
-    setActiveDrilldown(card);
-    prepareDrilldown(card);
-    drilldownModal.open();
-  }
-
-  function handleRecentActivityRangeChange(range: RecentActivityRange) {
-    setRecentActivityRange(range);
-    if (activeDrilldown === 'total' || activeDrilldown === 'completed') {
-      setModalScansLoading(true);
-      setModalScansError('');
-    }
-  }
+  // Only what needs a decision; an empty row would just be noise.
+  const checks: AttentionItem[] = [
+    {
+      label: 'Policy failures',
+      detail: 'Images that break a policy',
+      value: operations.blocked_policy_count,
+      href: '/scans?policy=fail',
+      icon: ShieldX,
+      tone: 'danger',
+    },
+    {
+      label: 'Failed or overdue monitoring',
+      detail: 'Watchlist images that need a look',
+      value: watchlistUnavailable ? 0 : watchlistAttentionCount,
+      href: '/watchlist?focus=attention',
+      icon: Eye,
+      tone: 'warning',
+    },
+    {
+      label: 'Re-scan recommended',
+      detail: 'Vulnerability data has changed',
+      value: intelligencePendingCount,
+      href: '/scans?intelligence=confirmation_pending',
+      icon: RefreshCw,
+      tone: 'info',
+    },
+    {
+      label: 'Repositories',
+      detail: 'Discovery failed or never ran',
+      value: gitRepositories.needs_attention,
+      href: '/git-repositories',
+      icon: GitBranch,
+      tone: 'warning',
+    },
+  ];
+  const attention = checks.filter((item) => item.value > 0);
 
   return (
     <PageContainer size="full">
-      <PageHeader
-        title="Overview"
-        description="Vulnerability exposure, organizational policy signals, and scan coverage for the current workspace."
-        actions={
-          <Button
-            className="inline-flex items-center gap-2"
-            onPress={() => router.push('/scans/new')}
-          >
-            Start scan
-            <ArrowRight01Icon size={15} />
-          </Button>
-        }
-      />
-
-      {!scannerReady ? (
-        <StatusAlert
-          status="warning"
-          title="Scanner health needs attention"
-          description={
-            scannerHealthError ||
-            'One or more local scanner workers are stale or unavailable, so new results may be delayed.'
-          }
-          action={
-            <Button onPress={() => router.push('/admin/scanner')} size="sm" variant="secondary">
-              Review scanner
+      <div className="grid items-start gap-x-8 gap-y-3 lg:grid-cols-[1fr_minmax(0,40rem)]">
+        <PageHeader title="Dashboard" />
+        <QuickScan />
+      </div>
+      {!scannerReady && (
+        <details className="rounded-lg border border-warning/30 bg-warning/5 text-sm">
+          <summary className="flex cursor-pointer items-center gap-2 px-4 py-2">
+            <TriangleAlert className="size-4 shrink-0 text-warning" />
+            Scanner health warning · Results may be delayed
+            <ChevronRight className="ml-auto size-4 shrink-0 in-open:rotate-90" />
+          </summary>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3">
+            {scannerHealthError || 'One or more scanner workers are stale or unavailable.'}
+            <Button asChild size="sm" variant="secondary">
+              <Link href="/admin/scanner">Review scanner</Link>
             </Button>
-          }
-        />
-      ) : null}
-
-      <StatStrip className="lg:grid-cols-6">
-        <StatStripItem
-          label="Scan runs"
-          value={stats.total_scans}
-          hint="Across workspace history"
-          onPress={() => router.push('/scans')}
-        />
-        <StatStripItem
-          featured
-          label="Critical + high"
-          tone="danger"
-          value={criticalHighCount}
-          trend={criticalHighTrend ?? undefined}
-          hint="Findings in scan history"
-          onPress={() => router.push('/scans?sort=risk_desc')}
-        />
-        <StatStripItem
-          label="Policy failures"
-          tone="warning"
-          value={policyFailures.today}
-          hint="Recorded today"
-          onPress={() => router.push('/scans?policy=fail')}
-        />
-        <StatStripItem
-          label="Active scans"
-          value={(stats.status_counts.running ?? 0) + (stats.status_counts.pending ?? 0)}
-          hint="Running or queued"
-          onPress={() => openBackgroundProcessCenter()}
-        />
-        <StatStripItem
-          label="Fresh coverage"
-          value={
-            watchlistOverviewLoading ||
-            watchlistOverviewUnavailable ||
-            watchlistCoverage.enabledCount === 0
-              ? '—'
-              : `${watchlistCoverage.coverage7d}%`
-          }
-          hint={
-            watchlistOverviewUnavailable
-              ? 'Coverage unavailable'
-              : watchlistOverviewLoading
-                ? 'Loading monitored images'
-                : watchlistCoverage.enabledCount
-                  ? 'Enabled watchlist · last 7 days'
-                  : 'No enabled watchlist images'
-          }
-          onPress={() => openDrilldown('watchlist')}
-        />
-      </StatStrip>
-
-      <section
-        className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]"
-        aria-label="Workspace review"
-      >
-        <DashboardImageReview
-          refreshKey={dashboardRefreshKey}
-          activeScans={(stats.status_counts.running ?? 0) + (stats.status_counts.pending ?? 0)}
-        />
-        <Card className="min-w-0 overflow-hidden gap-0 py-0">
-          <div className="p-4">
-            <h2 className="text-sm font-medium">Action queue</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Security and monitoring signals to review
-            </p>
           </div>
-          <div className="divide-y divide-border border-t border-border">
-            {[
-              {
-                label: 'CVE confirmation',
-                detail: 'Images awaiting confirmation',
-                value: intelligencePendingCount,
-                tone: 'warning',
-                href: '/scans?intelligence=confirmation_pending',
-              },
-              {
-                label: 'Policy signals',
-                detail: 'Organization and scanner policy signals',
-                value: activePolicySignals,
-                tone: 'warning',
-                href: '/scans?policy=fail',
-              },
-              {
-                label: 'Watchlist attention',
-                detail: 'Monitoring policy and scan issues',
-                value:
-                  watchlistOverviewUnavailable || watchlistOverviewLoading
-                    ? null
-                    : watchlistAttentionCount,
-                tone: 'warning',
-                href: '/watchlist',
-              },
-              {
-                label: 'Repository attention',
-                detail: 'Git repositories needing review',
-                value: gitRepositories.needs_attention,
-                tone: 'warning',
-                href: '/git-repositories',
-              },
-            ].map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                className="flex min-w-0 items-center gap-3 px-4 py-3 outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              >
-                <StatusDot
-                  tone={!item.value ? 'muted' : item.tone === 'danger' ? 'danger' : 'warning'}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{item.label}</span>
-                  <span className="block text-xs text-muted-foreground">{item.detail}</span>
-                </span>
-                <span className="text-sm font-medium tabular-nums">
-                  {item.value === null ? '—' : item.value.toLocaleString()}
-                </span>
-                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-              </Link>
-            ))}
-          </div>
-        </Card>
-      </section>
-
-      <ScanOutcomeChart
-        key={`scan-outcomes-${chartRefreshKey}`}
-        data={trends}
-        range={scanOutcomeRange}
-        loading={scanOutcomeLoading}
-        error={trendError}
-        onRangeChange={handleScanOutcomeRangeChange}
-        onDayPress={openScanOutcomeDay}
-        onStatusPress={openScanOutcomeStatus}
-        onRetry={() => {
-          setTrendError('');
-          setDashboardRefreshKey((current) => current + 1);
-        }}
-      />
-      <section
-        className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]"
-        aria-label="Risk and monitoring trends"
-      >
+        </details>
+      )}
+      <FindingsOverview totals={stats.severity_totals} images={scannedImages}>
+        <AttentionPanel
+          items={attention}
+          watchlist={
+            !watchlistUnavailable && watchlistCoverage.enabled > 0 ? watchlistCoverage : undefined
+          }
+          activeScans={activeScans}
+          onOpenActiveScans={() => openBackgroundProcessCenter()}
+        />
+      </FindingsOverview>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <VulnTrendChart
-          key={`vulnerability-trend-${chartRefreshKey}`}
+          className="lg:col-span-2"
           data={vulnTrends}
           period={vulnTrendPeriod}
           onPeriod={handleVulnPeriodChange}
@@ -787,46 +442,21 @@ export default function DashboardPage() {
             setVulnTrendRefreshKey((current) => current + 1);
           }}
         />
-        <MonitoringCoverage
-          enabled={watchlistCoverage.enabledCount}
-          fresh={watchlistCoverage.scanned7dCount}
-          neverScanned={watchlistCoverage.neverScannedCount}
-          scannedToday={dashboardActivity.images_scanned_today}
-          repositories={gitRepositories}
-          activeXray={operations.active_xray_count}
-          loading={watchlistOverviewLoading}
-          error={watchlistOverviewError}
+        <ScanOutcomeChart
+          data={trends}
+          range={scanOutcomeRange}
+          loading={scanOutcomeLoading}
+          error={trendError}
+          onRangeChange={handleScanOutcomeRangeChange}
+          onDayPress={openScanOutcomeDay}
+          onStatusPress={openScanOutcomeStatus}
           onRetry={() => {
-            setWatchlistOverviewError('');
-            setWatchlistOverviewLoading(true);
-            setWatchlistOverviewRefreshKey((value) => value + 1);
+            setTrendError('');
+            setDashboardRefreshKey((current) => current + 1);
           }}
         />
-      </section>
-
-      <DashboardDrilldownModal
-        state={drilldownModal}
-        activeCard={activeDrilldown}
-        totalScans={stats.total_scans}
-        completedCount={completedCount}
-        watchlistCount={
-          activeDrilldown === 'watchlist_attention'
-            ? watchlistOverviewUnavailable
-              ? 0
-              : watchlistAttentionCount
-            : stats.watchlist_count
-        }
-        recentActivityRange={recentActivityRange}
-        onRecentActivityRangeChange={handleRecentActivityRangeChange}
-        recentActivityRangeLabel={recentActivityRangeLabel}
-        scans={displayedModalScans}
-        scansLoading={modalScansLoading}
-        scansError={modalScansError}
-        watchlistItems={watchlistItems}
-        watchlistLoading={watchlistLoading}
-        watchlistError={watchlistError}
-        recentActivityHref={recentActivityHref}
-      />
+      </div>
+      <DashboardImageReview refreshKey={dashboardRefreshKey} activeScans={activeScans} />
     </PageContainer>
   );
 }

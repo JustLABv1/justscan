@@ -3,6 +3,7 @@
 import { ShareBar } from '@/components/ui/share-bars';
 import { ScanLiveView } from '@/components/scans/scan-live-view';
 import { StatusAlert } from '@/components/ui/form-alert';
+import { formatStatusLabel } from '@/components/ui/badges';
 
 import { getScanXrayRequestLogs } from '@/lib/api/scans';
 import type { ScanStepLog, XRayRequestLog } from '@/lib/api/types/scans';
@@ -435,7 +436,7 @@ type PipelineStepRuntime = StepView & {
 function scanStatusLabel(status: string): string {
   if (status === 'pending') return 'Queued in JustScan';
   if (status === 'running') return 'Running';
-  return titleCaseStep(status);
+  return formatStatusLabel(status);
 }
 
 function pipelineStatusColor(
@@ -443,8 +444,8 @@ function pipelineStatusColor(
 ): 'default' | 'accent' | 'success' | 'warning' | 'danger' {
   if (status === 'completed') return 'success';
   if (status === 'failed') return 'danger';
-  if (status === 'cancelled' || status === 'blocked_by_xray_policy') return 'warning';
-  if (status === 'pending') return 'default';
+  if (status === 'blocked_by_xray_policy') return 'warning';
+  if (status === 'pending' || status === 'cancelled') return 'default';
   return 'accent';
 }
 

@@ -36,4 +36,8 @@ The requested platform must exist; JustScan does not silently fall back to anoth
 
 JustScan imports Xray watch and policy matches as violation context on each finding. Violations covered by an Xray ignore rule are not shown as active or blocking violations; the rule appears as an Xray suppression instead. When Xray names the infected component, the context is attached only to findings for that component, so one CVE in `openssl` does not mark the same CVE in `libssl3` as violating. Violations without component details apply to every finding with the same vulnerability ID.
 
+When Artifactory blocks a download because of an Xray policy, the scan ends as **Blocked by Xray policy**. JustScan still imports the findings, watches, and policies Xray exposes and evaluates organization policies on them. Without any findings the organization policies stay unevaluated instead of passing. A plain permission error is reported as a failed scan, not as a policy block. Virtual repositories may answer `404 Not Found` for a blocked image; scan it through the underlying local or remote repository to see the policy.
+
+**Refresh policy violations** replaces the stored matches with the current answer from Xray. If Xray knows the artifact and no longer reports violations, the old matches are removed; if Xray cannot be queried, they stay unchanged.
+
 See [Xray capacity and deadlines](/operate/scanners-and-xray#xray-capacity-and-deadlines) and [Xray timeout troubleshooting](/operate/troubleshooting#xray-warm-up-or-provider-wait-times-out).

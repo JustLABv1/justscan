@@ -2,6 +2,7 @@
 import { useConfirmDialog } from '@/components/confirm-dialog';
 import { OwnershipTransfer } from '@/components/ownership-transfer';
 import { useToast } from '@/components/toast';
+import { findings } from '@/components/scans/scan-findings';
 import { OwnershipBadge, SeverityCounts } from '@/components/ui/badges';
 import { IntelligenceSummaryChip } from '@/components/vulnerability-intelligence-status';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -147,9 +148,8 @@ function LastScanState({
 }) {
   if (!item.last_scan_id) {
     return (
-      <div className="text-sm text-muted-foreground lg:w-36">
-        <p className="text-xs">Last scan</p>
-        <p>Never scanned</p>
+      <div className="text-sm text-muted-foreground lg:w-44">
+        <p>No scan yet</p>
       </div>
     );
   }
@@ -161,17 +161,18 @@ function LastScanState({
   return (
     <Link
       href={`/scans/details/${item.last_scan_id}`}
-      className="-mx-2 -my-1 flex min-w-0 flex-col gap-1 rounded-md px-2 py-1 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:w-40"
+      className="-mx-2 -my-1 flex min-w-0 flex-col gap-1 rounded-md px-2 py-1 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:w-48"
       title={fullDate(timestamp, { hourCycle, timeZone: item.timezone })}
       aria-label={`Open scan details from ${when}`}
     >
       <span className="text-sm">{when}</span>
-      {scan && scan.status === 'completed' ? (
+      {scan && (scan.status === 'completed' || findings(scan) > 0) ? (
         <SeverityCounts
           critical={scan.critical_count ?? 0}
           high={scan.high_count ?? 0}
           medium={scan.medium_count ?? 0}
           low={scan.low_count ?? 0}
+          unknown={scan.unknown_count ?? 0}
         />
       ) : null}
     </Link>

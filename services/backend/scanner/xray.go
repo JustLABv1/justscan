@@ -13,6 +13,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -33,15 +35,16 @@ const xrayDataSource = "JFrog Xray"
 
 const xrayRequestTimeout = 90 * time.Second
 const registryRequestTimeout = 5 * time.Minute
-const xraySummaryPollInterval = 10 * time.Second
+
+var xraySummaryPollInterval = 10 * time.Second
 
 // xrayIndexRequestDelay is how long Full mode waits for Xray to discover an
 // artifact on its own before requesting on-demand indexing.
 var xrayIndexRequestDelay = 30 * time.Second
 
 const xrayMissingArtifactWindow = 2 * time.Minute
-const xrayBlockedSummaryWaitWindow = 45 * time.Second
-const xrayFreshScanSettleDelay = 8 * time.Second
+
+var xrayBlockedSummaryWaitWindow = 45 * time.Second
 
 // xrayExistingResultGrace is how long Full mode waits for Xray to start a new
 // scan of an artifact it had already scanned. scanArtifact is an index request:
@@ -68,6 +71,8 @@ type xrayClient struct {
 	// baselineCompleted marks that Xray had already finished a scan of the
 	// artifact before the Full-mode scan request (see xrayExistingResultGrace).
 	baselineCompleted bool
+	// baselineFailed marks that Xray reported a failed scan before the request.
+	baselineFailed bool
 	// indexComponentID, when set (Full mode), is sent to scanArtifact once if
 	// Xray still does not know the artifact after xrayIndexRequestDelay.
 	indexComponentID string
@@ -147,6 +152,7 @@ type xraySummaryComponent struct {
 	Name          string   `json:"name"`
 	Version       string   `json:"version"`
 	ComponentID   string   `json:"component_id"`
+	PackageType   string   `json:"pkg_type"`
 	FixedVersions []string `json:"fixed_versions"`
 }
 
@@ -378,6 +384,10 @@ func processXrayScan(ctx context.Context, db *bun.DB, scan *models.Scan) error {
 	})
 	if resolveErr != nil {
 		if _, blocked := normalizeXrayDownloadBlockedError(resolveErr); !blocked {
+			var httpErr *registryHTTPError
+			if errors.As(resolveErr, &httpErr) && httpErr.StatusCode == http.StatusNotFound {
+				return fmt.Errorf("resolve the requested image digest: Artifactory did not find the image. Check the name and tag; virtual repositories also answer 404 when an Xray policy blocks the download, so scan through the underlying local or remote repository to see the policy: %w", resolveErr)
+			}
 			return fmt.Errorf("resolve the requested image digest: %w", resolveErr)
 		}
 		recordScanStepOutput(ctx, db, scan.ID, "Artifactory blocked manifest access; checking available policy findings.")
@@ -508,12 +518,6 @@ func processXrayScan(ctx context.Context, db *bun.DB, scan *models.Scan) error {
 					log.Infof("Imported Xray vulnerabilities for blocked scan %s", scan.ID)
 					recordScanStepOutput(ctx, db, scan.ID, "Imported available findings from the blocked Xray artifact summary.")
 				}
-				if err := persistXrayViolationContext(ctx, db, scan, violations); err != nil {
-					log.Warnf("Failed to persist Xray violation context for blocked scan %s (non-fatal): %v", scan.ID, err)
-					recordScanStepOutput(ctx, db, scan.ID, fmt.Sprintf("Failed to persist blocked Xray violation context: %v", err))
-				} else {
-					recordScanStepOutput(ctx, db, scan.ID, "Stored blocked Xray violation context for policy reporting.")
-				}
 			}
 
 			if scan.CriticalCount+scan.HighCount+scan.MediumCount+scan.LowCount+scan.UnknownCount == 0 {
@@ -524,11 +528,21 @@ func processXrayScan(ctx context.Context, db *bun.DB, scan *models.Scan) error {
 				}
 			}
 
-			if scan.CriticalCount+scan.HighCount+scan.MediumCount+scan.LowCount+scan.UnknownCount == 0 && violations != nil && len(violations.Violations) > 0 {
-				if err := persistXrayViolationFindings(ctx, db, scan, violations); err != nil {
-					log.Warnf("Failed to persist Xray violation fallback findings for blocked scan %s: %v", scan.ID, err)
+			if violations != nil && len(violations.Violations) > 0 {
+				if scan.CriticalCount+scan.HighCount+scan.MediumCount+scan.LowCount+scan.UnknownCount == 0 {
+					if err := persistXrayViolationFindings(ctx, db, scan, violations); err != nil {
+						log.Warnf("Failed to persist Xray violation fallback findings for blocked scan %s: %v", scan.ID, err)
+					} else {
+						recordScanStepOutput(ctx, db, scan.ID, fmt.Sprintf("Recovered %d fallback findings from Xray policy violations.", scan.CriticalCount+scan.HighCount+scan.MediumCount+scan.LowCount+scan.UnknownCount))
+					}
+				}
+				// Findings can come from the summary, the CycloneDX export, or the
+				// violations themselves; all of them need watch and policy context.
+				if err := persistXrayViolationContext(ctx, db, scan, violations); err != nil {
+					log.Warnf("Failed to persist Xray violation context for blocked scan %s (non-fatal): %v", scan.ID, err)
+					recordScanStepOutput(ctx, db, scan.ID, fmt.Sprintf("Failed to persist blocked Xray violation context: %v", err))
 				} else {
-					recordScanStepOutput(ctx, db, scan.ID, fmt.Sprintf("Recovered %d fallback findings from Xray policy violations.", len(violations.Violations)))
+					recordScanStepOutput(ctx, db, scan.ID, "Stored blocked Xray violation context for policy reporting.")
 				}
 			}
 
@@ -654,6 +668,7 @@ func processXrayScan(ctx context.Context, db *bun.DB, scan *models.Scan) error {
 	scan.CurrentStep = models.ScanStepWaitingForXray
 	if mode == models.XrayModeFull {
 		client.baselineCompleted = baselineStatus.Status == "DONE" || baselineStatus.Status == "PARTIAL"
+		client.baselineFailed = isFailedXrayStatus(baselineStatus.Status)
 		freshStatus, freshCandidate, err := client.waitForArtifactStatus(ctx, artifactCandidates, baselineStatus.Time, true)
 		if err != nil {
 			return err
@@ -721,12 +736,24 @@ func processXrayScan(ctx context.Context, db *bun.DB, scan *models.Scan) error {
 	if err := persistXraySummaryFindings(ctx, db, scan, summary); err != nil {
 		return err
 	}
-	if violationContext, exportErr := client.exportViolations(ctx, exportComponentName, artifactPath, repoPath); exportErr != nil {
+	violationContext, exportErr := client.exportViolations(ctx, exportComponentName, artifactPath, repoPath)
+	if exportErr != nil || violationContext == nil || len(violationContext.Violations) == 0 {
+		// The export can answer with an empty object; the violations API is the
+		// documented source and settles whether a watch matched.
+		if current, err := client.getViolations(ctx, xrayPolicyRefreshTargets(resolvedArtifact, nil)); err == nil {
+			violationContext, exportErr = current, nil
+		} else if exportErr == nil {
+			log.Warnf("Failed to confirm the empty Xray violation export for scan %s (non-fatal): %v", scan.ID, err)
+		}
+	}
+	if exportErr != nil {
 		log.Warnf("Failed to fetch Xray exportDetails violation context for scan %s (non-fatal): %v", scan.ID, exportErr)
 		recordScanStepOutput(ctx, db, scan.ID, fmt.Sprintf("Xray violation context export failed but vulnerability import can continue: %v", exportErr))
 	} else if err := persistXrayViolationContext(ctx, db, scan, violationContext); err != nil {
 		log.Warnf("Failed to persist Xray violation context for scan %s (non-fatal): %v", scan.ID, err)
 		recordScanStepOutput(ctx, db, scan.ID, fmt.Sprintf("Xray violation context persistence failed but vulnerability import can continue: %v", err))
+	} else if violationContext == nil || len(violationContext.Violations) == 0 {
+		recordScanStepOutput(ctx, db, scan.ID, "Xray reported no watch or policy violations for this image.")
 	} else {
 		recordScanStepOutput(ctx, db, scan.ID, "Stored Xray violation context for policy reporting.")
 	}
@@ -822,7 +849,14 @@ func persistTrivyFallbackSBOM(ctx context.Context, db *bun.DB, scan *models.Scan
 		return err
 	}
 	recordScanStepOutput(ctx, db, scan.ID, "Generating a local Trivy SBOM for the verified image digest.")
-	sbom, err := RunSBOMScan(ctx, scan.ImageName, scan.ImageDigest, envVars, scan.Platform, "")
+	cacheDir := filepath.Join(trivyCacheRoot(), sbomFallbackCache)
+	cacheLock := trivyCacheMaintenanceLock(cacheDir)
+	cacheLock.Lock()
+	defer cacheLock.Unlock()
+	if _, err := EnsureDatabasesFresh(ctx, cacheDir); err != nil {
+		return err
+	}
+	sbom, err := RunSBOMScan(ctx, scan.ImageName, scan.ImageDigest, envVars, scan.Platform, cacheDir)
 	if err != nil {
 		return err
 	}
@@ -921,7 +955,12 @@ func RefreshXrayPolicyViolations(ctx context.Context, db *bun.DB, scan *models.S
 			exportComponentName = componentName
 			break
 		}
-		if violations == nil || len(violations.Violations) == 0 {
+		// Xray knows the artifact and both lookups answered without a match: the
+		// violations are resolved, so stale policy data must not stay visible.
+		resolved := lookupErr == nil && exportErr == nil && summaryErr == nil && summary != nil && len(summary.Artifacts) > 0
+		if resolved && (violations == nil || len(violations.Violations) == 0) {
+			violations = &xrayViolationsResponse{}
+		} else if violations == nil || len(violations.Violations) == 0 {
 			message := "Xray returned no policy violations for the resolved artifact; existing policy data was left unchanged"
 			if lookupErr != nil && exportErr != nil {
 				message = fmt.Sprintf("%s (violations lookup: %v; export lookup: %v)", message, lookupErr, exportErr)
@@ -939,6 +978,11 @@ func RefreshXrayPolicyViolations(ctx context.Context, db *bun.DB, scan *models.S
 		return nil, violationsErr
 	}
 
+	if summaryErr == nil {
+		if err := restoreXrayIssueIDs(ctx, db, scan.ID, summary); err != nil {
+			return nil, err
+		}
+	}
 	if err := clearXrayViolationContext(ctx, db, scan.ID); err != nil {
 		return nil, err
 	}
@@ -1303,6 +1347,11 @@ func (c *xrayClient) exportComponentCycloneDX(ctx context.Context, componentName
 			lastErr = err
 			continue
 		}
+		// Use the same package names as the findings, so both can be linked.
+		for i := range sbom.Components {
+			packageType, _, _ := strings.Cut(strings.TrimPrefix(sbom.Components[i].PURL, "pkg:"), "/")
+			sbom.Components[i].Name = trimXrayDistribution(packageType, sbom.Components[i].Name)
+		}
 		return sbom, candidatePath, nil
 	}
 
@@ -1350,6 +1399,7 @@ func (c *xrayClient) exportViolations(ctx context.Context, componentName string,
 	}
 
 	var lastErr error
+	var answered *xrayViolationsResponse
 	for _, candidatePath := range trimmedPaths {
 		payload, err := c.exportViolationDetails(ctx, componentName, candidatePath)
 		if err != nil {
@@ -1365,6 +1415,13 @@ func (c *xrayClient) exportViolations(ctx context.Context, componentName string,
 		if violations != nil && len(violations.Violations) > 0 {
 			return violations, nil
 		}
+		answered = &xrayViolationsResponse{}
+	}
+
+	// Xray only resolves one spelling of the path and answers 404 for the
+	// others, so one readable empty report outweighs errors from the rest.
+	if answered != nil {
+		return answered, nil
 	}
 
 	if lastErr != nil {
@@ -1771,6 +1828,17 @@ func (c *xrayClient) waitForArtifactStatusUntil(ctx context.Context, candidates 
 					return status, candidate, nil
 				}
 			case "FAILED", "ERROR", "SCAN_FAILED":
+				// Full mode can request another scan, so an earlier failure is only
+				// a baseline. It counts again once Xray reports a newer attempt or
+				// ignores the request.
+				if !requireDone {
+					return status, candidate, nil
+				}
+				if requireFresh && c.baselineFailed && !seenPending[candidate.ArtifactPath] &&
+					!xrayCompletionIsFresh(status.Time, baseline, c.freshRequestedAt) &&
+					c.freshRequestedAt != nil && time.Since(*c.freshRequestedAt) < xrayExistingResultGrace {
+					continue
+				}
 				if status.Error != "" {
 					return xrayArtifactScanStatus{}, xrayArtifactPathCandidate{}, fmt.Errorf("Xray reported %s for %s: %s", status.Status, candidate.ArtifactPath, status.Error)
 				}
@@ -1853,6 +1921,10 @@ func describeXrayCandidateStatuses(candidates []xrayArtifactPathCandidate, lastS
 		parts = append(parts, fmt.Sprintf("%s (%s)", candidate.ArtifactPath, status))
 	}
 	return strings.Join(parts, ", ")
+}
+
+func isFailedXrayStatus(status string) bool {
+	return status == "FAILED" || status == "ERROR" || status == "SCAN_FAILED"
 }
 
 func xrayCompletionIsFresh(completed, baseline, requestedAt *time.Time) bool {
@@ -2289,37 +2361,47 @@ func (c *xrayClient) getViolations(ctx context.Context, targets []xrayViolationL
 	}
 
 	const pageSize = 100
+	const maxPages = 500
 	result := &xrayViolationsResponse{}
 	seen := make(map[string]bool)
-	for offset := 0; ; offset += pageSize {
+	total, received := 0, 0
+	// Xray's pagination offset is a 1-based page number, not a row offset.
+	for page := 1; page <= maxPages; page++ {
 		request := xrayViolationsRequest{
 			Filters: &xrayViolationsFilters{
 				IncludeDetails: true,
 				Resources:      xrayViolationResourceFilters{Artifacts: artifactFilters},
 			},
-			Pagination: &xrayViolationsPagination{Limit: pageSize, Offset: offset, OrderBy: "created", Direction: "desc"},
+			Pagination: &xrayViolationsPagination{Limit: pageSize, Offset: page, OrderBy: "created", Direction: "desc"},
 		}
 
-		var page xrayViolationsResponse
-		if _, err := c.doJSON(ctx, http.MethodPost, "/xray/api/v1/violations", request, &page, http.StatusOK); err != nil {
+		var response struct {
+			Total      int                 `json:"total_violations"`
+			Violations []models.JSONObject `json:"violations"`
+		}
+		if _, err := c.doJSON(ctx, http.MethodPost, "/xray/api/v1/violations", request, &response, http.StatusOK); err != nil {
 			return nil, err
 		}
-		if page.Total > result.Total {
-			result.Total = page.Total
-		}
-		before := len(result.Violations)
-		for _, violation := range page.Violations {
-			key := firstNonEmpty(violation.ID, violation.IssueID) + "\x00" + violation.Watch + "\x00" + strings.Join(violation.ImpactArtifacts, "\x00")
+		total = max(total, response.Total)
+		received += len(response.Violations)
+		newRows := false
+		for _, object := range response.Violations {
+			record := xrayViolationRecordFromObject(object)
+			key := xrayViolationRecordKey(record)
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
-			result.Violations = append(result.Violations, violation)
+			newRows = true
+			if !xrayViolationObjectIgnored(object) {
+				result.Violations = append(result.Violations, record)
+			}
 		}
-		if len(page.Violations) < pageSize || len(result.Violations) == before || (page.Total > 0 && len(result.Violations) >= page.Total) {
+		if len(response.Violations) < pageSize || !newRows || (total > 0 && received >= total) {
 			break
 		}
 	}
+	result.Total = len(result.Violations)
 	return result, nil
 }
 
@@ -2926,49 +3008,63 @@ func parseXrayViolationsPayload(payload any) *xrayViolationsResponse {
 			continue
 		}
 
-		violationID := strings.TrimSpace(firstNonEmpty(
-			findStringValue(object, "violation_id"),
-			findStringValue(object, "user_issue_id"),
-			findStringValue(object, "id"),
-		))
-		watchName := strings.TrimSpace(firstNonEmpty(
-			findStringValue(object, "watch_name"),
-			findStringValue(object, "watcher_name"),
-		))
-		watchID := strings.TrimSpace(firstNonEmpty(
-			findStringValue(object, "watcher_id"),
-			findStringValue(object, "watch_id"),
-		))
-
-		key := issueID + "|" + watchName + "|" + violationID
+		record := xrayViolationRecordFromObject(object)
+		key := xrayViolationRecordKey(record)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-
-		record := xrayViolationRecord{
-			ID:            violationID,
-			IssueID:       issueID,
-			WatchID:       watchID,
-			Watch:         watchName,
-			Summary:       strings.TrimSpace(findStringValue(object, "summary")),
-			Description:   strings.TrimSpace(findStringValue(object, "description")),
-			Severity:      strings.TrimSpace(findStringValue(object, "severity")),
-			Source:        strings.TrimSpace(findStringValue(object, "source")),
-			SourceVersion: strings.TrimSpace(findStringValue(object, "source_version")),
-			SourceID:      strings.TrimSpace(findStringValue(object, "source_id")),
-			Raw:           object,
-			Policies:      extractXrayViolationPolicies(object),
-		}
-		record.ImpactArtifacts = extractStringSlice(object, "paths")
-		record.ComponentPhysicalPaths = extractStringSlice(object, "component_physical_paths")
-		record.InfectedComponents = xrayViolationComponentRefs(object)
-		record.IsBlocking = anyXrayViolationPolicyBlocking(record.Policies)
 		response.Violations = append(response.Violations, record)
 	}
 
 	response.Total = len(response.Violations)
 	return response
+}
+
+// xrayViolationRecordFromObject reads one violation row. The violations API and
+// the component export describe the same violation with slightly different field
+// names, and only the matched policies state whether the violation blocks.
+func xrayViolationRecordFromObject(object models.JSONObject) xrayViolationRecord {
+	record := xrayViolationRecord{
+		ID: firstNonEmpty(
+			findStringValue(object, "violation_id"),
+			findStringValue(object, "user_issue_id"),
+			stringFromAny(object["id"]),
+		),
+		IssueID: firstNonEmpty(
+			findStringValue(object, "issue_id"),
+			findStringValue(object, "vuln_id"),
+			findStringValue(object, "vulnerability_id"),
+			findStringValue(object, "cve"),
+		),
+		WatchID:       firstNonEmpty(findStringValue(object, "watcher_id"), findStringValue(object, "watch_id")),
+		Watch:         firstNonEmpty(findStringValue(object, "watch_name"), findStringValue(object, "watcher_name")),
+		Summary:       findStringValue(object, "summary"),
+		Description:   findStringValue(object, "description"),
+		Severity:      findStringValue(object, "severity"),
+		Source:        findStringValue(object, "source"),
+		SourceVersion: findStringValue(object, "source_version"),
+		SourceID:      findStringValue(object, "source_id"),
+		Raw:           object,
+		Policies:      extractXrayViolationPolicies(object),
+	}
+	record.ImpactArtifacts = dedupeStrings(append(extractStringSlice(object, "impacted_artifacts"), extractStringSlice(object, "paths")...))
+	record.ComponentPhysicalPaths = extractStringSlice(object, "component_physical_paths")
+	record.InfectedComponents = xrayViolationComponentRefs(object)
+	record.IsBlocking = anyXrayViolationPolicyBlocking(record.Policies)
+	return record
+}
+
+// xrayViolationRecordKey identifies a violation row. Rows without a violation ID
+// repeat the same issue and watch once per infected component or artifact.
+func xrayViolationRecordKey(record xrayViolationRecord) string {
+	return strings.Join([]string{
+		record.IssueID,
+		record.Watch,
+		record.ID,
+		strings.Join(record.InfectedComponents, "\x01"),
+		strings.Join(record.ImpactArtifacts, "\x01"),
+	}, "\x00")
 }
 
 // xrayViolationObjectIgnored reports whether an exported violation row is
@@ -2984,7 +3080,18 @@ func xrayViolationObjectIgnored(object models.JSONObject) bool {
 		findStringValue(object, "violation_status"),
 		findStringValue(object, "ignore_status"),
 	)))
-	return status == "ignored" || status == "ignore" || status == "suppressed"
+	if status == "ignored" || status == "ignore" || status == "suppressed" {
+		return true
+	}
+	// Each matched policy can be ignored on its own; the violation stays active
+	// as long as one policy still applies.
+	policies := collectNestedObjectsByKey(object, "matched_policies")
+	for _, policy := range policies {
+		if !findBoolValueLoose(policy, "is_ignored") {
+			return false
+		}
+	}
+	return len(policies) > 0
 }
 
 // xrayViolationComponentRefs returns the component identifiers a violation
@@ -3049,6 +3156,9 @@ func extractXrayViolationPolicies(value any) []xrayViolationPolicy {
 	objects := collectNestedObjectsByKey(value, "matched_policies")
 	policies := make([]xrayViolationPolicy, 0, len(objects))
 	for _, object := range objects {
+		if findBoolValueLoose(object, "is_ignored") {
+			continue
+		}
 		policy := xrayViolationPolicy{
 			PolicyName:        strings.TrimSpace(findStringValue(object, "policy")),
 			Rule:              strings.TrimSpace(findStringValue(object, "rule")),
@@ -3210,30 +3320,36 @@ func toJSONObject(value map[string]any) models.JSONObject {
 	return result
 }
 
+// findStringValue returns the first non-empty value stored under targetKey.
+// The object's own fields win over nested ones, and nested objects are visited
+// in key order, so the result does not depend on Go's map iteration order.
 func findStringValue(value any, targetKey string) string {
 	switch typed := value.(type) {
 	case models.JSONObject:
-		for key, item := range typed {
-			if strings.EqualFold(strings.TrimSpace(key), targetKey) {
-				if text := strings.TrimSpace(fmt.Sprint(item)); text != "" && text != "<nil>" {
-					return text
-				}
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			if !strings.EqualFold(strings.TrimSpace(key), targetKey) {
+				continue
 			}
-			if nested := findStringValue(item, targetKey); nested != "" {
+			switch typed[key].(type) {
+			case nil, map[string]any, models.JSONObject, []any:
+				continue
+			}
+			if text := strings.TrimSpace(fmt.Sprint(typed[key])); text != "" {
+				return text
+			}
+		}
+		for _, key := range keys {
+			if nested := findStringValue(typed[key], targetKey); nested != "" {
 				return nested
 			}
 		}
 	case map[string]any:
-		for key, item := range typed {
-			if strings.EqualFold(strings.TrimSpace(key), targetKey) {
-				if text := strings.TrimSpace(fmt.Sprint(item)); text != "" && text != "<nil>" {
-					return text
-				}
-			}
-			if nested := findStringValue(item, targetKey); nested != "" {
-				return nested
-			}
-		}
+		return findStringValue(models.JSONObject(typed), targetKey)
 	case []any:
 		for _, item := range typed {
 			if nested := findStringValue(item, targetKey); nested != "" {
@@ -3637,10 +3753,15 @@ func normalizeXrayDownloadBlockedError(err error) (string, bool) {
 }
 
 func isXrayDownloadBlockedEntry(entry registryErrorEntry) bool {
-	if strings.EqualFold(strings.TrimSpace(entry.Code), "DENIED") {
-		return true
+	// Registries also answer DENIED when the credentials lack pull permission,
+	// so the code alone does not prove that an Xray policy blocked the download.
+	message := strings.ToLower(entry.Message + " " + fmt.Sprint(entry.Detail))
+	for _, marker := range []string{"download blocking policy", "download request rejected", "blocked by xray", "xray policy"} {
+		if strings.Contains(message, marker) {
+			return true
+		}
 	}
-	return strings.Contains(strings.ToLower(strings.TrimSpace(entry.Message)), "download blocking policy configured in xray")
+	return false
 }
 
 func formatXrayDownloadBlockedMessage(entry registryErrorEntry) string {
@@ -4045,7 +4166,7 @@ func persistXrayViolationContext(ctx context.Context, db *bun.DB, scan *models.S
 			watchName = watchNames[0]
 		}
 		if _, err := db.NewUpdate().Model((*models.Vulnerability)(nil)).
-			Set("xray_issue_id = ?", strings.TrimSpace(record.IssueID)).
+			Set("xray_issue_id = COALESCE(NULLIF(xray_issue_id, ''), ?)", strings.TrimSpace(record.IssueID)).
 			Set("xray_violation_id = ?", strings.TrimSpace(record.ViolationID)).
 			Set("xray_watch_name = ?", watchName).
 			Set("xray_watch_names = ?", watchNames).
@@ -4142,9 +4263,36 @@ func xrayComponentRefMatchesFinding(ref string, finding *models.Vulnerability) b
 	return version == "" || refValue == pkgName || strings.HasSuffix(refValue, ":"+pkgName) || strings.HasSuffix(refValue, ":"+version)
 }
 
+// restoreXrayIssueIDs fills in Xray issue IDs that a finding is missing. The
+// violations API refers to findings only by that ID.
+func restoreXrayIssueIDs(ctx context.Context, db *bun.DB, scanID uuid.UUID, summary *xraySummaryResponse) error {
+	if summary == nil {
+		return nil
+	}
+	restored := make(map[string]bool)
+	for _, artifact := range summary.Artifacts {
+		for _, issue := range artifact.Issues {
+			vulnID, issueID := xrayIssueID(issue), strings.TrimSpace(issue.IssueID)
+			if issueID == "" || restored[vulnID] {
+				continue
+			}
+			restored[vulnID] = true
+			if _, err := db.NewUpdate().Model((*models.Vulnerability)(nil)).
+				Set("xray_issue_id = ?", issueID).
+				Where("scan_id = ? AND vuln_id = ? AND COALESCE(xray_issue_id, '') = ''", scanID, vulnID).
+				Exec(ctx); err != nil {
+				return fmt.Errorf("failed to restore Xray issue IDs for scan %s: %w", scanID, err)
+			}
+		}
+	}
+	return nil
+}
+
+// clearXrayViolationContext removes watch and policy matches. It keeps
+// xray_issue_id: that identifies the vulnerability, not a violation, and is
+// needed to match refreshed violations to findings.
 func clearXrayViolationContext(ctx context.Context, db *bun.DB, scanID uuid.UUID) error {
 	if _, err := db.NewUpdate().Model((*models.Vulnerability)(nil)).
-		Set("xray_issue_id = ''").
 		Set("xray_violation_id = ''").
 		Set("xray_watch_name = ''").
 		Set("xray_watch_names = ?", []string{}).
@@ -4345,7 +4493,8 @@ func ParseXrayVulnerabilities(summary *xraySummaryResponse, scanID uuid.UUID) []
 			for _, component := range components {
 				vulnID := xrayIssueID(issue)
 				pkgName := xrayPackageName(component)
-				key := vulnID + "|" + pkgName + "|" + component.Version
+				version := xrayPackageVersion(component)
+				key := vulnID + "|" + pkgName + "|" + version
 				if seen[key] {
 					continue
 				}
@@ -4356,7 +4505,7 @@ func ParseXrayVulnerabilities(summary *xraySummaryResponse, scanID uuid.UUID) []
 					ScanID:              scanID,
 					VulnID:              vulnID,
 					PkgName:             pkgName,
-					InstalledVersion:    component.Version,
+					InstalledVersion:    version,
 					FixedVersion:        strings.Join(component.FixedVersions, ", "),
 					Severity:            normalizeXraySeverity(issue.Severity),
 					Title:               issue.Summary,
@@ -4391,41 +4540,50 @@ func ParseXrayViolationVulnerabilities(response *xrayViolationsResponse, scanID 
 			vulnID = "XRAY-BLOCKED-UNKNOWN"
 		}
 
-		pkgName := strings.TrimSpace(fallbackPackage)
-		if pkgName == "" {
-			pkgName = "blocked-artifact"
+		// Name the infected package when Xray reports it; the image itself is
+		// only a stand-in for violations without component details.
+		componentIDs := violation.InfectedComponents
+		if len(componentIDs) == 0 {
+			componentIDs = []string{""}
 		}
+		for _, componentID := range componentIDs {
+			pkgName, version := splitXrayComponentID(componentID)
+			if pkgName == "" {
+				pkgName, version = firstNonEmpty(fallbackPackage, "blocked-artifact"), strings.TrimSpace(fallbackVersion)
+			}
 
-		key := vulnID + "|" + pkgName + "|" + strings.TrimSpace(fallbackVersion)
-		if seen[key] {
-			continue
+			key := vulnID + "|" + pkgName + "|" + version
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+
+			vulns = append(vulns, models.Vulnerability{
+				ScanID:                     scanID,
+				VulnID:                     vulnID,
+				PkgName:                    pkgName,
+				InstalledVersion:           version,
+				Severity:                   normalizeXraySeverity(violation.Severity),
+				Title:                      strings.TrimSpace(violation.Summary),
+				Description:                strings.TrimSpace(violation.Description),
+				References:                 nil,
+				DataSource:                 xrayDataSource,
+				ExternalComponentID:        componentID,
+				XrayIssueID:                strings.TrimSpace(violation.IssueID),
+				XrayViolationID:            strings.TrimSpace(violation.ID),
+				XrayWatchName:              strings.TrimSpace(violation.Watch),
+				XrayWatchNames:             dedupeStrings([]string{strings.TrimSpace(violation.Watch)}),
+				XrayWatchPolicyMatches:     xrayWatchPolicyMatchesToJSON(violation),
+				XrayMatchedPolicies:        xrayViolationPoliciesToJSON(violation.Policies),
+				XrayViolationPaths:         append([]string(nil), violation.ImpactArtifacts...),
+				XrayComponentPhysicalPaths: append([]string(nil), violation.ComponentPhysicalPaths...),
+				XraySource:                 strings.TrimSpace(violation.Source),
+				XraySourceVersion:          strings.TrimSpace(violation.SourceVersion),
+				XraySourceID:               strings.TrimSpace(violation.SourceID),
+				XrayIsBlocking:             violation.IsBlocking,
+				XrayViolationRaw:           violation.Raw,
+			})
 		}
-		seen[key] = true
-
-		vulns = append(vulns, models.Vulnerability{
-			ScanID:                     scanID,
-			VulnID:                     vulnID,
-			PkgName:                    pkgName,
-			InstalledVersion:           strings.TrimSpace(fallbackVersion),
-			Severity:                   normalizeXraySeverity(violation.Severity),
-			Title:                      strings.TrimSpace(violation.Summary),
-			Description:                strings.TrimSpace(violation.Description),
-			References:                 nil,
-			DataSource:                 xrayDataSource,
-			XrayIssueID:                strings.TrimSpace(violation.IssueID),
-			XrayViolationID:            strings.TrimSpace(violation.ID),
-			XrayWatchName:              strings.TrimSpace(violation.Watch),
-			XrayWatchNames:             dedupeStrings([]string{strings.TrimSpace(violation.Watch)}),
-			XrayWatchPolicyMatches:     xrayWatchPolicyMatchesToJSON(violation),
-			XrayMatchedPolicies:        xrayViolationPoliciesToJSON(violation.Policies),
-			XrayViolationPaths:         append([]string(nil), violation.ImpactArtifacts...),
-			XrayComponentPhysicalPaths: append([]string(nil), violation.ComponentPhysicalPaths...),
-			XraySource:                 strings.TrimSpace(violation.Source),
-			XraySourceVersion:          strings.TrimSpace(violation.SourceVersion),
-			XraySourceID:               strings.TrimSpace(violation.SourceID),
-			XrayIsBlocking:             violation.IsBlocking,
-			XrayViolationRaw:           violation.Raw,
-		})
 	}
 
 	return vulns
@@ -4876,15 +5034,64 @@ func xrayPackageName(component xraySummaryComponent) string {
 	if component.ComponentID == "" {
 		return "unknown"
 	}
-	componentID := component.ComponentID
-	if scheme := strings.Index(componentID, "://"); scheme >= 0 {
-		componentID = componentID[scheme+3:]
+	name, _ := splitXrayComponentID(component.ComponentID)
+	return trimXrayDistribution(component.PackageType, name)
+}
+
+// trimXrayDistribution removes the release that Xray puts before OS package
+// names, for example "3.24:zlib" for Alpine. Names of OS packages never contain
+// a colon themselves; those of other ecosystems, such as Maven, do.
+func trimXrayDistribution(packageType, name string) string {
+	switch strings.ToLower(strings.TrimSpace(packageType)) {
+	case "alpine", "apk", "deb", "debian", "rpm":
+		if trimmed := name[strings.LastIndex(name, ":")+1:]; trimmed != "" {
+			return trimmed
+		}
 	}
-	componentID = strings.TrimSuffix(componentID, ":"+component.Version)
-	if lastSlash := strings.LastIndex(componentID, "/"); lastSlash >= 0 {
-		return componentID[lastSlash+1:]
+	return name
+}
+
+func xrayPackageVersion(component xraySummaryComponent) string {
+	if version := strings.TrimSpace(component.Version); version != "" {
+		return version
 	}
-	return componentID
+	_, version := splitXrayComponentID(component.ComponentID)
+	return version
+}
+
+// splitXrayComponentID separates an Xray component identifier into package name
+// and version. OS packages carry their distribution first, for example
+// "deb://debian:bookworm:openssl:3.0.11-1", "rpm://9:openssl:1:3.0.7-1.el9"
+// (with an epoch), and "alpine://3.18:busybox:1.36.1-r0".
+func splitXrayComponentID(componentID string) (name, version string) {
+	componentID = strings.TrimSpace(componentID)
+	scheme, rest, hasScheme := strings.Cut(componentID, "://")
+	if !hasScheme {
+		return componentID, ""
+	}
+	distributionParts := 0
+	switch strings.ToLower(scheme) {
+	case "deb":
+		distributionParts = 2
+	case "rpm", "alpine":
+		distributionParts = 1
+	}
+	if distributionParts > 0 {
+		if parts := strings.SplitN(rest, ":", distributionParts+2); len(parts) == distributionParts+2 {
+			return parts[distributionParts], parts[distributionParts+1]
+		} else if len(parts) == distributionParts+1 {
+			return parts[distributionParts], ""
+		}
+		return rest, ""
+	}
+	name = rest
+	if separator := strings.LastIndex(rest, ":"); separator > 0 {
+		name, version = rest[:separator], rest[separator+1:]
+	}
+	if strings.EqualFold(scheme, "docker") {
+		name = name[strings.LastIndex(name, "/")+1:]
+	}
+	return name, version
 }
 
 func xrayIssueScore(issue xraySummaryIssue) (float64, string) {

@@ -1,4 +1,5 @@
 'use client';
+import { findings as countFindings } from '@/components/scans/scan-findings';
 import {
   Button,
   DetailSheet,
@@ -276,7 +277,13 @@ function SevBadge({ s }: { s: string }) {
   );
 }
 
+/** Blocked, failed and unfinished scans without findings prove nothing about the image. */
+function lacksResult(scan: Scan): boolean {
+  return scan.status !== 'completed' && countFindings(scan) === 0;
+}
+
 function worstSeverity(scan: Scan): string {
+  if (lacksResult(scan)) return 'NO RESULT';
   if (scan.critical_count > 0) return 'CRITICAL';
   if (scan.high_count > 0) return 'HIGH';
   if (scan.medium_count > 0) return 'MEDIUM';
@@ -761,9 +768,12 @@ function FilterPanel({ f, onChange }: { f: Filters; onChange: (f: Filters) => vo
 function ReportVulnerabilitySection({
   findings,
   filters,
+  withoutResult,
 }: {
   findings: ReportFinding[];
   filters: Filters;
+  /** Images whose scan ended without a result. */
+  withoutResult: string[];
 }) {
   return (
     <section style={{ marginBottom: 32 }}>
@@ -783,7 +793,12 @@ function ReportVulnerabilitySection({
         Vulnerabilities ({findings.length})
       </p>
 
-      {findings.length === 0 ? (
+      {withoutResult.length > 0 ? (
+        <p style={{ fontSize: 13, color: '#b45309', margin: '8px 0 12px' }}>
+          No scan result for {withoutResult.join(', ')}. Vulnerabilities there are unknown.
+        </p>
+      ) : null}
+      {findings.length === 0 && withoutResult.length > 0 ? null : findings.length === 0 ? (
         <p style={{ fontSize: 13, color: '#6b7280', fontStyle: 'italic', margin: '8px 0 20px' }}>
           No vulnerabilities match current filters.
         </p>
@@ -2265,6 +2280,15 @@ function PrintReport() {
 
   const reportFindings = buildReportFindings(data, filters);
   const totalActive = reportFindings.length;
+  const withoutResult = data
+    .filter((item) => lacksResult(item.scan))
+    .map((item) => `${item.scan.image_name}:${item.scan.image_tag}`);
+  const totalTone =
+    totalActive > 0
+      ? { background: '#fef2f2', color: '#dc2626', border: '#fca5a5' }
+      : withoutResult.length > 0
+        ? { background: '#fffbeb', color: '#b45309', border: '#fcd34d' }
+        : { background: '#dcfce7', color: '#15803d', border: '#86efac' };
   const resolvedHelmChart =
     helmChart || data.find(({ scan }) => scan.helm_chart)?.scan.helm_chart || '';
   const reportTitle = resolvedHelmChart
@@ -2394,16 +2418,18 @@ function PrintReport() {
                 </span>
                 <span
                   style={{
-                    background: totalActive === 0 ? '#dcfce7' : '#fef2f2',
-                    color: totalActive === 0 ? '#15803d' : '#dc2626',
+                    background: totalTone.background,
+                    color: totalTone.color,
                     fontWeight: 700,
                     fontSize: 13,
                     padding: '4px 12px',
                     borderRadius: 999,
-                    border: `1px solid ${totalActive === 0 ? '#86efac' : '#fca5a5'}`,
+                    border: `1px solid ${totalTone.border}`,
                   }}
                 >
-                  {totalActive} finding{totalActive !== 1 ? 's' : ''}
+                  {totalActive === 0 && withoutResult.length === data.length
+                    ? 'No result'
+                    : `${totalActive} finding${totalActive !== 1 ? 's' : ''}`}
                 </span>
               </div>
             </div>
@@ -2532,7 +2558,7 @@ function PrintReport() {
                                   fontSize: 12,
                                 }}
                               >
-                                {n}
+                                {lacksResult(scan) ? '–' : n}
                               </td>
                             );
                           })}
@@ -2544,7 +2570,11 @@ function PrintReport() {
               </div>
             )}
 
-            <ReportVulnerabilitySection findings={reportFindings} filters={filters} />
+            <ReportVulnerabilitySection
+              findings={reportFindings}
+              filters={filters}
+              withoutResult={withoutResult}
+            />
 
             {/* Per-scan sections */}
             {data.map((d, i) => (

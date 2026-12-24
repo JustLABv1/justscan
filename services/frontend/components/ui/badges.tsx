@@ -60,22 +60,22 @@ const STATUS_CONFIG: Record<string, BadgeConfig> = {
   degraded: { tone: 'warning' },
   stale: { tone: 'warning' },
   completed: { tone: 'success' },
-  completed_partial: { tone: 'warning', label: 'Completed partially' },
+  completed_partial: { tone: 'warning', label: 'Partial result' },
   failed: { tone: 'danger' },
   running: { tone: 'info', animated: true },
   pending: { tone: 'default', label: 'Queued in JustScan', animated: true },
-  cancelled: { tone: 'warning' },
+  cancelled: { tone: 'default' },
   preparing_image: { tone: 'info', label: 'Preparing image', animated: true },
   scanning_image: { tone: 'info', label: 'Scanning image', animated: true },
   processing_results: { tone: 'info', label: 'Processing results', animated: true },
   finalizing_report: { tone: 'info', label: 'Finalizing report', animated: true },
   importing_results: { tone: 'info', label: 'Importing results', animated: true },
   warming_cache: { tone: 'info', label: 'Warming cache', animated: true },
-  indexing_artifact: { tone: 'warning', label: 'Waiting for Xray status', animated: true },
+  indexing_artifact: { tone: 'info', label: 'Waiting for Xray status', animated: true },
   queued_in_justscan: { tone: 'default', label: 'Queued in JustScan', animated: true },
   queued_in_xray: { tone: 'info', label: 'Requesting Xray scan', animated: true },
   blocked_by_xray_policy: { tone: 'warning', label: 'Blocked by Xray policy' },
-  waiting_for_xray: { tone: 'warning', label: 'Waiting for Xray', animated: true },
+  waiting_for_xray: { tone: 'info', label: 'Waiting for Xray', animated: true },
 };
 
 export function normalizeStatus(status?: string) {
@@ -127,7 +127,7 @@ export function formatStatusLabel(status: string) {
   const normalizedStatus = normalizeStatus(status);
   const labels: Record<string, string> = {
     blocked_by_xray_policy: 'Blocked by Xray policy',
-    completed_partial: 'Completed partially',
+    completed_partial: 'Partial result',
     waiting_for_xray: 'Waiting for Xray',
     warming_cache: 'Warming cache',
     indexing_artifact: 'Waiting for Xray status',

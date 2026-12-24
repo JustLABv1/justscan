@@ -172,6 +172,8 @@ function getExposureStatus(
     operationalStatus &&
     (operationalStatus === 'failed' ||
       operationalStatus === 'blocked_by_xray_policy' ||
+      operationalStatus === 'cancelled' ||
+      operationalStatus === 'unscanned' ||
       ACTIVE_SCAN_STATUSES.has(operationalStatus))
   ) {
     return 'unknown';
@@ -376,8 +378,23 @@ function ImageStatusChips({ item }: { item: StatusPageItem }) {
   );
 }
 
+/** Zero findings mean something only when the image was analyzed. */
+function hasFindingResult(item: StatusPageItem) {
+  const status = getPresentationStatus(item);
+  return (
+    getFindingTotal(item) > 0 ||
+    status === 'healthy' ||
+    status === 'completed' ||
+    status === 'completed_partial' ||
+    status === 'stale'
+  );
+}
+
 function FindingsSummary({ item }: { item: StatusPageItem }) {
   const totalFindings = getFindingTotal(item);
+  if (!hasFindingResult(item)) {
+    return <span className="text-xs text-muted-foreground">No result</span>;
+  }
   const deltas = [
     { label: 'critical', value: item.delta_critical_count },
     { label: 'high', value: item.delta_high_count },

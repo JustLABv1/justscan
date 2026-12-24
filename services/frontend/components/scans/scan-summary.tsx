@@ -185,6 +185,7 @@ export function ScanSummary({
   // A severity without a dot of its own would only dim the whole picture.
   const highlight = wanted && counts[wanted] > 0 ? wanted : null;
   const pinned = inventory ? packageDot(packages, hoveredPackage) : null;
+  const blockedWithoutFindings = scan.external_status === 'blocked_by_xray_policy' && total === 0;
   const outdated = !hideStaleNotice && intelligence?.state === 'confirmation_pending';
   return (
     <div className="space-y-4">
@@ -205,144 +206,150 @@ export function ScanSummary({
           }
         />
       ) : null}
-      <Card className="relative isolate gap-0 overflow-hidden py-0 md:min-h-60">
-        <div className="space-y-4 p-5 md:pr-0 md:w-[62%]">
-          <p className="flex flex-wrap items-baseline gap-x-2">
-            <strong className="text-3xl font-semibold tabular-nums">
-              {total.toLocaleString()}
-            </strong>
-            <span className="text-sm text-muted-foreground">
-              {total === 1 ? 'finding' : 'findings'}
-              {inventory && total > 0
-                ? ` in ${(affected ?? 0).toLocaleString()} of ${pluralize(inventory.total, 'package')}`
-                : ''}
-              {inventory && total === 0 ? ` in ${pluralize(inventory.total, 'package')}` : ''}
-              {summary && total > 0
-                ? `, ${summary.with_fix.toLocaleString()} with a fix available`
-                : ''}
-            </span>
-          </p>
-          <div
-            className="-mx-2 grid grid-cols-3 gap-1 sm:grid-cols-5"
-            role="group"
-            aria-label="Filter findings by severity"
-          >
-            {levels.map(([key, label, field, color]) => {
-              const active = activeSeverities.includes(key);
-              return (
-                <button
-                  type="button"
-                  key={key}
-                  aria-pressed={active}
-                  disabled={!scan[field] && !active}
-                  onClick={() => onSeverity(severity === key ? '' : key)}
-                  onPointerEnter={() => setHovered(key.toLowerCase() as FindingsLevel)}
-                  onPointerLeave={() => setHovered(null)}
-                  className="cursor-pointer rounded-lg p-2 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent aria-pressed:bg-muted aria-pressed:ring-1 aria-pressed:ring-foreground/25"
-                >
-                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <span className="size-2 rounded-full" style={{ backgroundColor: color }} />
-                    {label}
-                  </span>
-                  <span
-                    className={`mt-1 block text-lg font-semibold tabular-nums ${scan[field] ? '' : 'text-muted-foreground'}`}
+      {/* Zero findings here means "unknown"; counts and the globe would read as a clean image. */}
+      {blockedWithoutFindings ? null : (
+        <Card className="relative isolate gap-0 overflow-hidden py-0 md:min-h-60">
+          <div className="space-y-4 p-5 md:pr-0 md:w-[62%]">
+            <p className="flex flex-wrap items-baseline gap-x-2">
+              <strong className="text-3xl font-semibold tabular-nums">
+                {total.toLocaleString()}
+              </strong>
+              <span className="text-sm text-muted-foreground">
+                {total === 1 ? 'finding' : 'findings'}
+                {inventory && total > 0
+                  ? ` in ${(affected ?? 0).toLocaleString()} of ${pluralize(inventory.total, 'package')}`
+                  : ''}
+                {inventory && total === 0 ? ` in ${pluralize(inventory.total, 'package')}` : ''}
+                {summary && total > 0
+                  ? `, ${summary.with_fix.toLocaleString()} with a fix available`
+                  : ''}
+                {scan.suppressed_count > 0
+                  ? `, ${scan.suppressed_count.toLocaleString()} acknowledged`
+                  : ''}
+              </span>
+            </p>
+            <div
+              className="-mx-2 grid grid-cols-3 gap-1 sm:grid-cols-5"
+              role="group"
+              aria-label="Filter findings by severity"
+            >
+              {levels.map(([key, label, field, color]) => {
+                const active = activeSeverities.includes(key);
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-pressed={active}
+                    disabled={!scan[field] && !active}
+                    onClick={() => onSeverity(severity === key ? '' : key)}
+                    onPointerEnter={() => setHovered(key.toLowerCase() as FindingsLevel)}
+                    onPointerLeave={() => setHovered(null)}
+                    className="cursor-pointer rounded-lg p-2 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent aria-pressed:bg-muted aria-pressed:ring-1 aria-pressed:ring-foreground/25"
                   >
-                    {(scan[field] ?? 0).toLocaleString()}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {packages.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="mr-1 text-xs text-muted-foreground">Most affected packages</span>
-              {packages.map((pkg) => (
-                <button
-                  type="button"
-                  key={pkg.name}
-                  title={`Show ${pluralize(pkg.total, 'finding')} in ${pkg.name}`}
-                  onClick={() => onPackage(pkg.name)}
-                  onPointerEnter={() => setHoveredPackage(pkg.name)}
-                  onPointerLeave={() => setHoveredPackage(null)}
-                  className="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-md border px-2 py-1 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span className="truncate font-medium">{pkg.name}</span>
-                  <span className="whitespace-nowrap tabular-nums">
-                    {pkg.critical > 0 ? (
-                      <span className="text-severity-critical">{pkg.critical} critical</span>
-                    ) : null}
-                    {pkg.critical > 0 && pkg.high > 0 ? ' · ' : null}
-                    {pkg.high > 0 ? (
-                      <span className="text-severity-high">{pkg.high} high</span>
-                    ) : pkg.critical === 0 ? (
-                      <span className="text-muted-foreground">
-                        {pluralize(pkg.total, 'finding')}
+                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className="size-2 rounded-full" style={{ backgroundColor: color }} />
+                      {label}
+                    </span>
+                    <span
+                      className={`mt-1 block text-lg font-semibold tabular-nums ${scan[field] ? '' : 'text-muted-foreground'}`}
+                    >
+                      {(scan[field] ?? 0).toLocaleString()}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {packages.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="mr-1 text-xs text-muted-foreground">Most affected packages</span>
+                {packages.map((pkg) => (
+                  <button
+                    type="button"
+                    key={pkg.name}
+                    title={`Show ${pluralize(pkg.total, 'finding')} in ${pkg.name}`}
+                    onClick={() => onPackage(pkg.name)}
+                    onPointerEnter={() => setHoveredPackage(pkg.name)}
+                    onPointerLeave={() => setHoveredPackage(null)}
+                    className="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-md border px-2 py-1 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="truncate font-medium">{pkg.name}</span>
+                    <span className="whitespace-nowrap tabular-nums">
+                      {pkg.critical > 0 ? (
+                        <span className="text-severity-critical">{pkg.critical} critical</span>
+                      ) : null}
+                      {pkg.critical > 0 && pkg.high > 0 ? ' · ' : null}
+                      {pkg.high > 0 ? (
+                        <span className="text-severity-high">{pkg.high} high</span>
+                      ) : pkg.critical === 0 ? (
+                        <span className="text-muted-foreground">
+                          {pluralize(pkg.total, 'finding')}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+              <div className="flex gap-2">
+                <dt className="text-muted-foreground">Compliance</dt>
+                <dd>
+                  <button
+                    type="button"
+                    className="cursor-pointer rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={onCompliance}
+                  >
+                    {policy}
+                  </button>
+                </dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="text-muted-foreground">Since last scan</dt>
+                <dd>
+                  {changes && previous ? (
+                    <Link
+                      href={`/scans/compare?a=${previous.id}&b=${id}`}
+                      title={`Compare with the scan from ${fullDate(previous.created_at)}`}
+                      className="font-medium tabular-nums hover:underline"
+                    >
+                      <span className={changes.added_count ? 'text-destructive' : ''}>
+                        {changes.added_count.toLocaleString()} new
                       </span>
-                    ) : null}
-                  </span>
-                </button>
-              ))}
+                      {' · '}
+                      <span className={changes.removed_count ? 'text-success-foreground' : ''}>
+                        {changes.removed_count.toLocaleString()} resolved
+                      </span>
+                    </Link>
+                  ) : (
+                    <span className="font-medium">
+                      {changes === null
+                        ? 'Unavailable'
+                        : previous === null
+                          ? 'First scan'
+                          : 'Loading…'}
+                    </span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </div>
+          {/* Wait for the package counts, or the dots would start over. */}
+          {pictured ? (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 right-0 -z-10 w-[38%] max-md:hidden"
+            >
+              <FindingsGlobe
+                counts={counts}
+                rest={inventory ? inventory.total - (affected ?? 0) : 0}
+                highlight={highlight}
+                pinned={pinned}
+                className="text-success"
+              />
             </div>
           ) : null}
-          <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-            <div className="flex gap-2">
-              <dt className="text-muted-foreground">Compliance</dt>
-              <dd>
-                <button
-                  type="button"
-                  className="cursor-pointer rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={onCompliance}
-                >
-                  {policy}
-                </button>
-              </dd>
-            </div>
-            <div className="flex gap-2">
-              <dt className="text-muted-foreground">Since last scan</dt>
-              <dd>
-                {changes && previous ? (
-                  <Link
-                    href={`/scans/compare?a=${previous.id}&b=${id}`}
-                    title={`Compare with the scan from ${fullDate(previous.created_at)}`}
-                    className="font-medium tabular-nums hover:underline"
-                  >
-                    <span className={changes.added_count ? 'text-destructive' : ''}>
-                      {changes.added_count.toLocaleString()} new
-                    </span>
-                    {' · '}
-                    <span className={changes.removed_count ? 'text-success-foreground' : ''}>
-                      {changes.removed_count.toLocaleString()} resolved
-                    </span>
-                  </Link>
-                ) : (
-                  <span className="font-medium">
-                    {changes === null
-                      ? 'Unavailable'
-                      : previous === null
-                        ? 'First scan'
-                        : 'Loading…'}
-                  </span>
-                )}
-              </dd>
-            </div>
-          </dl>
-        </div>
-        {/* Wait for the package counts, or the dots would start over. */}
-        {pictured ? (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 right-0 -z-10 w-[38%] max-md:hidden"
-          >
-            <FindingsGlobe
-              counts={counts}
-              rest={inventory ? inventory.total - (affected ?? 0) : 0}
-              highlight={highlight}
-              pinned={pinned}
-              className="text-success"
-            />
-          </div>
-        ) : null}
-      </Card>
+        </Card>
+      )}
     </div>
   );
 }

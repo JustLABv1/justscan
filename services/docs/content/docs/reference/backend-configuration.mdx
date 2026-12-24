@@ -24,7 +24,7 @@ description: Reference the current backend YAML settings and supported BACKEND_ 
 | `scanner.xray_warmup_timeout_seconds`                       | `600`                     | Image preparation and warm-up deadline including retries                    |
 | `scanner.xray_provider_timeout_seconds`                     | `900`                     | Deadline for each provider-status or summary wait                           |
 | `scanner.xray_timeout_seconds`                              | `3600`                    | Overall Xray scan deadline after worker claim                               |
-| `scanner.db_max_age_hours`                                  | `24`                      | Maximum local scanner database age                                          |
+| `scanner.db_max_age_hours`                                  | `24`                      | Maximum age of the shared Trivy and Grype databases                         |
 | `scanner.scan_cache_cleanup_hours`                          | `24`                      | Interval for clearing retained Trivy image-analysis caches; `0` disables it |
 | `scanner.enable_osv_java_augmentation`                      | `true`                    | Enable OSV Java enrichment                                                  |
 | `vuln_kb.cache_days`                                        | `7`                       | NVD enrichment cache lifetime                                               |

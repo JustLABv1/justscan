@@ -13,8 +13,8 @@ import {
   OrgInvite,
   setWorkScope,
   updateWorkspaceTourState,
-  WorkScope,
 } from '@/lib/api';
+import { useWorkScope } from '@/hooks/use-work-scope';
 import { usePathname, useRouter } from 'next/navigation';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 
@@ -89,7 +89,7 @@ function AppShellInner({ children, initialUser }: AppShellProps) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [pendingInvites, setPendingInvites] = useState<OrgInvite[]>([]);
-  const [workScope, setWorkScopeState] = useState<WorkScope>(() => getWorkScope());
+  const workScope = useWorkScope();
   const [workspaceTourCompleted, setWorkspaceTourCompleted] = useState(true);
   const [workspaceTourPendingStart, setWorkspaceTourPendingStart] = useState(false);
   const [workspaceTourStartSignal, setWorkspaceTourStartSignal] = useState(0);
@@ -190,20 +190,6 @@ function AppShellInner({ children, initialUser }: AppShellProps) {
   }, []);
 
   useEffect(() => {
-    function handleScopeChanged(event: Event) {
-      const detail = (event as CustomEvent<WorkScope>).detail;
-      setWorkScopeState(detail ?? getWorkScope());
-    }
-
-    window.addEventListener('justscan-work-scope-changed', handleScopeChanged as EventListener);
-    return () =>
-      window.removeEventListener(
-        'justscan-work-scope-changed',
-        handleScopeChanged as EventListener
-      );
-  }, []);
-
-  useEffect(() => {
     function handleOrgMembershipChanged() {
       setOrgRefreshVersion((current) => current + 1);
     }
@@ -269,18 +255,14 @@ function AppShellInner({ children, initialUser }: AppShellProps) {
 
   function handleScopeChange(value: string) {
     if (value === 'personal') {
-      const nextScope: WorkScope = { kind: 'personal' };
-      setWorkScopeState(nextScope);
-      setWorkScope(nextScope);
+      setWorkScope({ kind: 'personal' });
       return;
     }
 
     const matchedOrg = orgs.find((org) => org.id === value);
     if (!matchedOrg) return;
 
-    const nextScope: WorkScope = { kind: 'org', orgId: matchedOrg.id, orgName: matchedOrg.name };
-    setWorkScopeState(nextScope);
-    setWorkScope(nextScope);
+    setWorkScope({ kind: 'org', orgId: matchedOrg.id, orgName: matchedOrg.name });
   }
 
   function handleWorkspaceTourFinished() {

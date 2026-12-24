@@ -1,12 +1,10 @@
 package scanner
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -15,6 +13,7 @@ import (
 	"justscan-backend/pkg/models"
 
 	"github.com/google/uuid"
+	log "github.com/sirupsen/logrus"
 )
 
 type GrypeOutput struct {
@@ -76,17 +75,7 @@ type GrypeCVSSMetrics struct {
 	BaseScore float64 `json:"baseScore"`
 }
 
-func RunGrypeScan(ctx context.Context, imageName, imageTag string, envVars []string, platform, workerCacheDir string) (*GrypeOutput, string, error) {
-	grypePath := config.Config.Scanner.GrypePath
-	if grypePath == "" {
-		grypePath = "grype"
-	}
-
-	cacheDir := workerGrypeCacheDir(workerCacheDir)
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-		return nil, "", fmt.Errorf("failed to create grype cache dir: %w", err)
-	}
-
+func RunGrypeScan(ctx context.Context, imageName, imageTag string, envVars []string, platform string) (*GrypeOutput, string, error) {
 	scanCtx, cancel := context.WithTimeout(ctx, scanCommandTimeout())
 	defer cancel()
 
@@ -97,36 +86,33 @@ func RunGrypeScan(ctx context.Context, imageName, imageTag string, envVars []str
 	}
 	args = append(args, "registry:"+imageRef)
 
-	cmd := exec.CommandContext(scanCtx, grypePath, args...)
-	cmd.Env = buildGrypeCommandEnv(imageName, envVars, cacheDir)
+	return runGrype(scanCtx, args, grypeEnvironment(grypeRegistryEnvironment(imageName, envVars)))
+}
 
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return nil, "", fmt.Errorf("grype failed: %w — stderr: %s", err, stderr.String())
+// runGrype scans with the shared database. A failed database update only stops
+// the scan when there is no earlier database to use.
+func runGrype(ctx context.Context, args, env []string) (*GrypeOutput, string, error) {
+	if err := ensureGrypeDatabase(ctx); err != nil {
+		if _, statErr := os.Stat(filepath.Join(grypeDatabaseDir(), "6")); statErr != nil {
+			return nil, "", err
+		}
+		log.Warnf("Using the existing Grype database: %v", err)
+	}
+	grypeDatabaseLock.RLock()
+	stdout, stderr, err := runScanCommand(ctx, grypeBinary(), args, env)
+	grypeDatabaseLock.RUnlock()
+	if err != nil {
+		return nil, "", fmt.Errorf("grype failed: %w — stderr: %s", err, strings.TrimSpace(string(stderr)))
 	}
 
 	var output GrypeOutput
-	if err := json.Unmarshal(stdout.Bytes(), &output); err != nil {
+	if err := json.Unmarshal(stdout, &output); err != nil {
 		return nil, "", fmt.Errorf("failed to parse grype output: %w", err)
 	}
-
 	return &output, strings.TrimSpace(output.Descriptor.Version), nil
 }
 
-func RunGrypeScanFromArchive(ctx context.Context, archivePath, platform, workerCacheDir string) (*GrypeOutput, string, error) {
-	grypePath := config.Config.Scanner.GrypePath
-	if grypePath == "" {
-		grypePath = "grype"
-	}
-
-	cacheDir := workerGrypeCacheDir(workerCacheDir)
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-		return nil, "", fmt.Errorf("failed to create grype cache dir: %w", err)
-	}
-
+func RunGrypeScanFromArchive(ctx context.Context, archivePath, platform string) (*GrypeOutput, string, error) {
 	scanCtx, cancel := context.WithTimeout(ctx, scanCommandTimeout())
 	defer cancel()
 
@@ -134,29 +120,15 @@ func RunGrypeScanFromArchive(ctx context.Context, archivePath, platform, workerC
 	if platform != "" {
 		args = append(args, "--platform", platform)
 	}
-	source := "oci-archive:" + archivePath
+	// OCI layouts were unpacked into a directory; everything else is a
+	// `docker save` archive.
+	source := "docker-archive:" + archivePath
 	if info, err := os.Stat(archivePath); err == nil && info.IsDir() {
 		source = "oci-dir:" + archivePath
 	}
 	args = append(args, source)
 
-	cmd := exec.CommandContext(scanCtx, grypePath, args...)
-	cmd.Env = append(os.Environ(), "GRYPE_DB_CACHE_DIR="+cacheDir)
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return nil, "", fmt.Errorf("grype failed for uploaded archive: %w — stderr: %s", err, stderr.String())
-	}
-
-	var output GrypeOutput
-	if err := json.Unmarshal(stdout.Bytes(), &output); err != nil {
-		return nil, "", fmt.Errorf("failed to parse grype output: %w", err)
-	}
-
-	return &output, strings.TrimSpace(output.Descriptor.Version), nil
+	return runGrype(scanCtx, args, grypeEnvironment(nil))
 }
 
 func ParseGrypeVulnerabilities(output *GrypeOutput, scanID uuid.UUID) []models.Vulnerability {
@@ -173,7 +145,7 @@ func ParseGrypeVulnerabilities(output *GrypeOutput, scanID uuid.UUID) []models.V
 			continue
 		}
 
-		key := vulnID + "|" + pkgName
+		key := vulnID + "|" + pkgName + "|" + strings.TrimSpace(match.Artifact.Version)
 		if seen[key] {
 			continue
 		}
@@ -189,7 +161,7 @@ func ParseGrypeVulnerabilities(output *GrypeOutput, scanID uuid.UUID) []models.V
 			PkgName:          pkgName,
 			InstalledVersion: strings.TrimSpace(match.Artifact.Version),
 			FixedVersion:     strings.Join(grypeFixedVersions(match.Vulnerability.Fix.Versions), ", "),
-			Severity:         grypeBestSeverity(metadata),
+			Severity:         grypeMatchSeverity(match),
 			Title:            "",
 			Description:      grypeBestDescription(metadata, vulnID),
 			References:       refs,
@@ -260,18 +232,27 @@ func MergeLocalScannerFindings(existing, incoming []models.Vulnerability) []mode
 	}
 
 	merged := append([]models.Vulnerability(nil), existing...)
-	byKey := make(map[string]int, len(merged))
+	byKey := make(map[string]int, 2*len(merged))
 	for idx, vuln := range merged {
-		byKey[vulnerabilityMergeKey(vuln)] = idx
+		byKey[vulnerabilityVersionKey(vuln)] = idx
+		if _, ok := byKey[vulnerabilityMergeKey(vuln)]; !ok {
+			byKey[vulnerabilityMergeKey(vuln)] = idx
+		}
 	}
 
 	for _, vuln := range incoming {
-		key := vulnerabilityMergeKey(vuln)
-		if idx, ok := byKey[key]; ok {
+		idx, ok := byKey[vulnerabilityVersionKey(vuln)]
+		if !ok {
+			// The scanners format some versions differently, for example with or
+			// without an epoch. Such a match is still the same finding.
+			idx, ok = byKey[vulnerabilityMergeKey(vuln)]
+			ok = ok && idx < len(existing)
+		}
+		if ok {
 			merged[idx] = mergeVulnerabilityRecord(merged[idx], vuln)
 			continue
 		}
-		byKey[key] = len(merged)
+		byKey[vulnerabilityVersionKey(vuln)] = len(merged)
 		merged = append(merged, vuln)
 	}
 
@@ -350,6 +331,10 @@ func mergeVulnerabilityRecord(base, incoming models.Vulnerability) models.Vulner
 	return base
 }
 
+func vulnerabilityVersionKey(vuln models.Vulnerability) string {
+	return vulnerabilityMergeKey(vuln) + "|" + strings.TrimSpace(vuln.InstalledVersion)
+}
+
 func vulnerabilityMergeKey(vuln models.Vulnerability) string {
 	return strings.TrimSpace(vuln.VulnID) + "|" + strings.TrimSpace(vuln.PkgName)
 }
@@ -381,17 +366,24 @@ func mergeReferenceURLs(existing, incoming []string) []string {
 	return merged
 }
 
-func workerGrypeCacheDir(workerCacheDir string) string {
-	return filepath.Join(workerCacheDir, "grype-db")
+func grypeBinary() string {
+	if config.Config != nil && config.Config.Scanner.GrypePath != "" {
+		return config.Config.Scanner.GrypePath
+	}
+	return "grype"
 }
 
-func buildGrypeCommandEnv(imageName string, envVars []string, cacheDir string) []string {
-	env := append([]string{}, os.Environ()...)
-	extra := []string{
+func grypeEnvironment(extra []string) []string {
+	env := append(os.Environ(),
 		"GRYPE_CHECK_FOR_APP_UPDATE=false",
-		"GRYPE_DB_CACHE_DIR=" + cacheDir,
-	}
+		"GRYPE_DB_AUTO_UPDATE=false",
+		"GRYPE_DB_CACHE_DIR="+grypeDatabaseDir(),
+	)
+	return append(env, extra...)
+}
 
+func grypeRegistryEnvironment(imageName string, envVars []string) []string {
+	extra := make([]string, 0, len(envVars)+1)
 	authority := registryAuthorityFromImage(imageName)
 	useRegistryAuth := false
 	for _, entry := range envVars {
@@ -414,7 +406,7 @@ func buildGrypeCommandEnv(imageName string, envVars []string, cacheDir string) [
 		extra = append(extra, "GRYPE_REGISTRY_AUTH_AUTHORITY="+authority)
 	}
 
-	return append(env, extra...)
+	return extra
 }
 
 func registryAuthorityFromImage(imageName string) string {
@@ -458,6 +450,21 @@ func grypeCanonicalVulnerabilityID(match GrypeMatch) string {
 func isCVEIdentifier(id string) bool {
 	id = strings.ToUpper(strings.TrimSpace(id))
 	return strings.HasPrefix(id, "CVE-")
+}
+
+// grypeMatchSeverity rates a distribution package the way its distribution does.
+// The related NVD record rates the upstream project and would turn hundreds of
+// negligible findings into high ones. Other ecosystems use the highest rating.
+func grypeMatchSeverity(match GrypeMatch) string {
+	if strings.Contains(match.Vulnerability.Namespace, ":distro:") {
+		if strings.EqualFold(strings.TrimSpace(match.Vulnerability.Severity), "negligible") {
+			return models.SeverityLow
+		}
+		if severity := normalizeSeverity(match.Vulnerability.Severity); severity != models.SeverityUnknown {
+			return severity
+		}
+	}
+	return grypeBestSeverity(grypeMetadataCandidates(match))
 }
 
 func grypeBestSeverity(metadata []GrypeVulnerabilityMetadata) string {

@@ -424,14 +424,14 @@ func TestGetViolationsQualifiesRepositoryAndPaginates(t *testing.T) {
 		if got := body.Filters.Resources.Artifacts[0].Repository; got != "default/docker-remote-cache" {
 			t.Fatalf("repository was not qualified: %q", got)
 		}
-		if body.Pagination.Offset == 0 {
+		if body.Pagination.Offset == 1 {
 			items := make([]map[string]any, 100)
 			for i := range items {
 				items[i] = map[string]any{"violation_id": fmt.Sprintf("v-%d", i)}
 			}
 			return jsonResponse(200, map[string]any{"total_violations": 101, "violations": items}), nil
 		}
-		if body.Pagination.Offset != 100 {
+		if body.Pagination.Offset != 2 {
 			t.Fatalf("unexpected pagination offset %d", body.Pagination.Offset)
 		}
 		return jsonResponse(200, map[string]any{"total_violations": 101, "violations": []map[string]any{{"violation_id": "v-100"}}}), nil

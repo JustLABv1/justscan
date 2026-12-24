@@ -1,5 +1,6 @@
 'use client';
 
+import { findings as findingsCount } from '@/components/scans/scan-findings';
 import { ScanningAnimation, ScanStepTimeline } from '@/components/scans/scan-runtime';
 import { ScanFailureAlert } from '@/components/scans/scan-failure-alert';
 import { Alert, type DescriptionItem, Tabs } from '@/components/ui';
@@ -111,15 +112,20 @@ export function hasScanResults(scan?: Pick<Scan, 'status' | 'external_status'> |
 }
 
 /** Alert shown when a registry policy withheld part of the scan. */
-export function PolicyWithheldAlert() {
+export function PolicyWithheldAlert({ hasFindings = true }: { hasFindings?: boolean }) {
   return (
     <Alert status="warning">
       <Alert.Indicator />
       <Alert.Content>
-        <Alert.Title>Some results were withheld by your registry’s security policy.</Alert.Title>
+        <Alert.Title>
+          {hasFindings
+            ? 'Some results were withheld by your registry’s security policy.'
+            : 'Your registry’s security policy blocked this image.'}
+        </Alert.Title>
         <Alert.Description>
-          The findings below are the ones the scanner could still report. The full list may be
-          longer.
+          {hasFindings
+            ? 'The findings below are the ones the scanner could still report. The full list may be longer.'
+            : 'The scanner could not analyze it, so its vulnerabilities are unknown.'}
         </Alert.Description>
       </Alert.Content>
     </Alert>
@@ -159,7 +165,9 @@ export function PublicScanResult({
   const [activeTab, setActiveTab] = useState('overview');
   const isScanning = !scan || scan.status === 'pending' || scan.status === 'running';
   const blocked = isPolicyBlocked(scan);
-  const showResults = hasScanResults(scan);
+  const hasFindings = Boolean(scan && findingsCount(scan) > 0);
+  // A blocked image without findings was never analyzed; zeros would read as "clean".
+  const showResults = hasScanResults(scan) && (!blocked || hasFindings);
   const imageName = scan ? `${scan.image_name}:${scan.image_tag}` : '';
 
   if (isScanning) {
@@ -179,22 +187,26 @@ export function PublicScanResult({
   const counts = severityTotals(scan);
   const stepCount = scan.step_logs?.length ?? 0;
   const tabs: ResultTab[] = [
-    {
-      id: 'overview',
-      label: showResults ? 'Vulnerabilities' : 'Status',
-      content: showResults ? (
-        <FindingsView
-          label="Vulnerabilities"
-          counts={counts}
-          queryState={queryState}
-          findings={findings}
-          onOpen={onOpenVulnerability}
-          renderPolicy={renderPolicy}
-          enableCveSearch={enableCveSearch}
-          enablePolicyFirst={enablePolicyFirst}
-        />
-      ) : null,
-    },
+    ...(showResults
+      ? [
+          {
+            id: 'overview',
+            label: 'Vulnerabilities',
+            content: (
+              <FindingsView
+                label="Vulnerabilities"
+                counts={counts}
+                queryState={queryState}
+                findings={findings}
+                onOpen={onOpenVulnerability}
+                renderPolicy={renderPolicy}
+                enableCveSearch={enableCveSearch}
+                enablePolicyFirst={enablePolicyFirst}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       id: 'timeline',
       label: stepCount ? `Timeline (${stepCount})` : 'Timeline',
@@ -222,7 +234,7 @@ export function PublicScanResult({
           {failureActions}
         </div>
       ) : null}
-      {blocked ? <PolicyWithheldAlert /> : null}
+      {blocked ? <PolicyWithheldAlert hasFindings={hasFindings} /> : null}
       {showResults ? <SeveritySummary counts={counts} /> : null}
 
       <Tabs selectedKey={current.id} onSelectionChange={(key) => setActiveTab(String(key))}>

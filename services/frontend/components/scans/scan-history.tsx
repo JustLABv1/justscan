@@ -8,7 +8,8 @@ import { RowActionsMenu } from '@/components/ui/row-actions-menu';
 import { ScanTagBadgeList } from './scan-tag-badge-list';
 import { Sheet } from '@/components/panelui/sheet';
 import { Button, Checkbox, Spinner } from '@/components/ui';
-import { StatusBadge, SeverityCounts } from '@/components/ui/badges';
+import { resolveDisplayStatus, SeverityCounts, StatusBadge } from '@/components/ui/badges';
+import { StatusTag } from '@/components/ui/status-dot';
 import { EmptyState } from '@/components/ui/empty-state';
 import { listScans, type Scan } from '@/lib/api';
 import { labelFor, SCAN_PROVIDER_LABELS, splitImageRef } from '@/lib/labels';
@@ -16,6 +17,28 @@ import { fullDate } from '@/lib/time';
 
 import { findings } from './scan-findings';
 const ScanFindingsChart = dynamic(() => import('./scan-findings-chart'));
+
+/** How the run ended. A broken organization policy matters more than "Completed". */
+function ScanOutcome({ scan }: { scan: Scan }) {
+  const failed = scan.compliance_summary?.failed_policy_names ?? [];
+  if (
+    scan.compliance_summary?.status === 'fail' &&
+    resolveDisplayStatus(scan.status, scan.external_status) === 'completed'
+  ) {
+    return (
+      <span title={failed.join(', ') || undefined}>
+        <StatusTag tone="danger">Policy failed</StatusTag>
+      </span>
+    );
+  }
+  return (
+    <StatusBadge
+      status={scan.status}
+      externalStatus={scan.external_status}
+      currentStep={scan.current_step}
+    />
+  );
+}
 
 type Comparable = Pick<Scan, 'id' | 'created_at' | 'image_name' | 'image_tag' | 'status'>;
 export function useComparison() {
@@ -135,7 +158,7 @@ export function ScanHistoryTable({
                     </td>
                     <td>{labelFor(SCAN_PROVIDER_LABELS, scan.scan_provider)}</td>
                     <td>
-                      <StatusBadge status={scan.status} externalStatus={scan.external_status} />
+                      <ScanOutcome scan={scan} />
                     </td>
                     <td>
                       {scan.status === 'completed' || findings(scan) > 0 ? (
@@ -267,7 +290,7 @@ export function TagHistory({
                   <Link href={`/scans/details/${scan.id}`} className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-1 text-sm font-medium">
                       <span>{fullDate(scan.created_at)}</span>
-                      <StatusBadge status={scan.status} externalStatus={scan.external_status} />
+                      <ScanOutcome scan={scan} />
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       {labelFor(SCAN_PROVIDER_LABELS, scan.scan_provider)}

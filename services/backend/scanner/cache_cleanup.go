@@ -3,6 +3,7 @@ package scanner
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,8 +12,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"justscan-backend/config"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -37,14 +36,16 @@ func withTrivyCacheUse(cacheDir string, fn func()) {
 // startTrivyScanCacheCleanup runs once at startup and then on the configured
 // interval. It removes only Trivy's image-analysis cache, retaining the
 // vulnerability and Java databases needed for fast, reliable scanning.
-func startTrivyScanCacheCleanup(activeWorkerCount int) {
+func startTrivyScanCacheCleanup() {
 	go func() {
 		for {
+			// 0 pauses the cleanup; keep watching so it can be enabled again.
 			hours := effectiveScannerSettings().ScanCacheCleanupHours
 			if hours <= 0 {
-				return
+				time.Sleep(time.Hour)
+				continue
 			}
-			if err := cleanupTrivyScanCaches(context.Background(), activeWorkerCount); err != nil {
+			if err := cleanupTrivyScanCaches(context.Background()); err != nil {
 				log.Warnf("Trivy scan-cache cleanup failed: %v", err)
 			}
 			time.Sleep(time.Duration(hours) * time.Hour)
@@ -52,37 +53,16 @@ func startTrivyScanCacheCleanup(activeWorkerCount int) {
 	}()
 }
 
-func cleanupTrivyScanCaches(ctx context.Context, activeWorkerCount int) error {
-	root := trivyCacheRoot()
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return fmt.Errorf("read cache root: %w", err)
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() || (entry.Name() != "bootstrap" && !strings.HasPrefix(entry.Name(), "worker-")) {
-			continue
-		}
-		cacheDir := filepath.Join(root, entry.Name())
+func cleanupTrivyScanCaches(ctx context.Context) error {
+	removeAbandonedScanTempDirs(24 * time.Hour)
+	var failures []error
+	for _, cacheDir := range trivyCacheDirs() {
 		lock := trivyCacheMaintenanceLock(cacheDir)
 		lock.Lock()
-		var cleanupErr error
-		if workerID, isWorker := trivyWorkerCacheID(entry.Name()); isWorker && workerID >= activeWorkerCount {
-			cleanupErr = os.RemoveAll(cacheDir)
-			if cleanupErr == nil {
-				log.Infof("Removed stale Trivy worker cache: %s", cacheDir)
-			}
-		} else {
-			cleanupErr = cleanTrivyScanCache(ctx, cacheDir)
-		}
+		failures = append(failures, cleanTrivyScanCache(ctx, cacheDir))
 		lock.Unlock()
-		if cleanupErr != nil {
-			return cleanupErr
-		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func trivyWorkerCacheID(name string) (int, bool) {
@@ -94,13 +74,9 @@ func trivyWorkerCacheID(name string) (int, bool) {
 }
 
 func cleanTrivyScanCache(ctx context.Context, cacheDir string) error {
-	trivyPath := "trivy"
-	if config.Config != nil && config.Config.Scanner.TrivyPath != "" {
-		trivyPath = config.Config.Scanner.TrivyPath
-	}
 	cleanCtx, cancel := context.WithTimeout(ctx, scanCommandTimeout())
 	defer cancel()
-	cmd := exec.CommandContext(cleanCtx, trivyPath, "--cache-dir", cacheDir, "clean", "--scan-cache")
+	cmd := exec.CommandContext(cleanCtx, trivyBinary(), "--cache-dir", cacheDir, "clean", "--scan-cache")
 	cmd.Env = os.Environ()
 	var output bytes.Buffer
 	cmd.Stdout = &output

@@ -127,34 +127,13 @@ func InitWorker(db *bun.DB) {
 	initXrayWorkers()
 	workerPoolSize.Store(int64(concurrency))
 
+	if TrivyEnabled() {
+		// Links workers to the shared databases and keeps them current even when
+		// no scans run. Scans that start earlier wait for the same download.
+		startScannerDatabaseMaintenance(concurrency)
+		startTrivyScanCacheCleanup()
+	}
 	for i := 0; i < concurrency; i++ {
-		cacheDir := workerCacheDir(i)
-		if TrivyEnabled() {
-			if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-				log.Warnf("Scanner worker %d cache init failed: %v", i, err)
-			}
-		}
-		if GrypeEnabled() {
-			if err := os.MkdirAll(workerGrypeCacheDir(cacheDir), 0o755); err != nil {
-				log.Warnf("Scanner worker %d grype cache init failed: %v", i, err)
-			}
-		}
-		if TrivyEnabled() {
-			go func(workerID int, dir string) {
-				var info *TrivyRuntimeInfo
-				var err error
-				withTrivyCacheUse(dir, func() {
-					info, err = EnsureDatabasesFresh(context.Background(), dir)
-				})
-				if err != nil {
-					log.Warnf("Scanner worker %d trivy DB warmup failed: %v", workerID, err)
-					return
-				}
-				if info != nil && info.VulnerabilityDB.UpdatedAt != nil {
-					log.Infof("Scanner worker %d trivy DB ready (vuln updated %s)", workerID, info.VulnerabilityDB.UpdatedAt.Format(time.RFC3339))
-				}
-			}(i, cacheDir)
-		}
 		go workerLoop(i)
 	}
 
@@ -176,35 +155,6 @@ func InitWorker(db *bun.DB) {
 	log.Infof("Scanner worker pool started with concurrency=%d", concurrency)
 	startScanStaleWatchdog(db)
 	StartCVEHistorySync(db)
-
-	// Periodically refresh trivy databases for all workers so they stay current
-	// even when no scans are running (e.g. after a startup where the initial
-	// warmup failed due to the network not being ready yet).
-	if TrivyEnabled() {
-		go func() {
-			refreshInterval := time.Duration(effectiveScannerSettings().DBMaxAgeHours) * time.Hour
-			if refreshInterval <= 0 {
-				refreshInterval = 12 * time.Hour
-			}
-			ticker := time.NewTicker(refreshInterval)
-			defer ticker.Stop()
-			for range ticker.C {
-				for i := 0; i < concurrency; i++ {
-					dir := workerCacheDir(i)
-					var err error
-					withTrivyCacheUse(dir, func() {
-						_, err = EnsureDatabasesFresh(context.Background(), dir)
-					})
-					if err != nil {
-						log.Warnf("Periodic DB refresh for worker %d failed: %v", i, err)
-					} else {
-						log.Infof("Periodic DB refresh for worker %d completed", i)
-					}
-				}
-			}
-		}()
-		startTrivyScanCacheCleanup(concurrency)
-	}
 
 	// Backfill the KB before capturing historical intelligence so existing
 	// exploit signals are available to the first evidence snapshot. Both jobs
@@ -553,6 +503,12 @@ func processScan(job ScanJob, cacheDir string) {
 				err = fmt.Errorf("Xray overall scan deadline exceeded while in %s: %w", scan.CurrentStep, err)
 			}
 			setFailed(db, scan, err.Error())
+			// A blocked image still has findings; evaluate organization policies on
+			// them. Without findings there is no evidence to pass or fail.
+			if scan.ExternalStatus == models.ScanExternalStatusBlockedByXrayPolicy &&
+				scan.CriticalCount+scan.HighCount+scan.MediumCount+scan.LowCount+scan.UnknownCount > 0 {
+				go compliance.RunForScan(db, scanID)
+			}
 			return
 		}
 
@@ -608,13 +564,12 @@ func processScan(job ScanJob, cacheDir string) {
 	// Run vulnerability scan
 	stopHeartbeat = startScanProgressHeartbeat(ctx, db, scanID)
 	var trivyOut *TrivyOutput
-	var trivyVersion string
 	if scan.ScanSource == models.ScanSourceUploadedArchive {
 		recordScanStepOutput(ctx, db, scanID, "Scanning uploaded OCI archive input with Trivy.")
-		trivyOut, trivyVersion, err = RunScanFromArchive(ctx, job.ArchivePath, job.Platform, cacheDir)
+		trivyOut, err = RunScanFromArchive(ctx, job.ArchivePath, job.Platform, cacheDir)
 	} else {
 		recordScanStepOutput(ctx, db, scanID, fmt.Sprintf("Scanning registry image %s with Trivy.", imageRef))
-		trivyOut, trivyVersion, err = RunScanWithRegistryRetry(ctx, db, scan, job.EnvVars, job.Platform, cacheDir)
+		trivyOut, err = RunScanWithRegistryRetry(ctx, db, scan, job.EnvVars, job.Platform, cacheDir)
 	}
 	stopHeartbeat()
 	if err != nil {
@@ -632,7 +587,7 @@ func processScan(job ScanJob, cacheDir string) {
 		return
 	}
 	recordScanStepOutput(ctx, db, scanID, "Trivy scan finished. Processing and normalizing findings.")
-	recordScanStepOutput(ctx, db, scanID, fmt.Sprintf("Trivy returned %d result targets using version %s.", len(trivyOut.Results), trivyVersion))
+	recordScanStepOutput(ctx, db, scanID, fmt.Sprintf("Trivy returned %d result targets.", len(trivyOut.Results)))
 
 	// Parse and insert vulnerabilities
 	vulns := ParseVulnerabilities(trivyOut, scanID)
@@ -647,10 +602,10 @@ func processScan(job ScanJob, cacheDir string) {
 		var grypeErr error
 		if scan.ScanSource == models.ScanSourceUploadedArchive {
 			recordScanStepOutput(ctx, db, scanID, "Scanning uploaded OCI archive input with Grype.")
-			grypeOut, version, grypeErr = RunGrypeScanFromArchive(ctx, job.ArchivePath, job.Platform, cacheDir)
+			grypeOut, version, grypeErr = RunGrypeScanFromArchive(ctx, job.ArchivePath, job.Platform)
 		} else {
 			recordScanStepOutput(ctx, db, scanID, fmt.Sprintf("Scanning registry image %s with Grype.", imageRef))
-			grypeOut, version, grypeErr = RunGrypeScan(ctx, scan.ImageName, scan.ImageTag, job.EnvVars, job.Platform, cacheDir)
+			grypeOut, version, grypeErr = RunGrypeScan(ctx, scan.ImageName, scan.ImageTag, job.EnvVars, job.Platform)
 		}
 		stopHeartbeat()
 		if grypeErr != nil {
@@ -773,10 +728,8 @@ func processScan(job ScanJob, cacheDir string) {
 	scan.CompletedAt = &completedAt
 	scan.LastProgressAt = &completedAt
 	scan.CurrentStep = models.ScanStepCompleted
-	if runtimeInfo != nil && runtimeInfo.Version != "" {
+	if runtimeInfo != nil {
 		scan.TrivyVersion = runtimeInfo.Version
-	} else {
-		scan.TrivyVersion = trivyVersion
 	}
 	scan.GrypeVersion = grypeVersion
 	if runtimeInfo != nil {

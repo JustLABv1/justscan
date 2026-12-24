@@ -1,6 +1,10 @@
 import type { Scan } from '@/lib/api';
 
-export function findings(scan: Scan) {
+type SeverityTotals = Pick<Scan, 'critical_count' | 'high_count' | 'medium_count' | 'low_count'> & {
+  unknown_count?: number;
+};
+
+export function findings(scan: SeverityTotals) {
   return (
     scan.critical_count +
     scan.high_count +

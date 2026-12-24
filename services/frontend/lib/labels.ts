@@ -73,6 +73,13 @@ export const SCAN_PROVIDER_LABELS: Record<string, string> = {
   upload: 'Uploaded report',
 };
 
+export const SUPPRESSION_STATUS_LABELS: Record<string, string> = {
+  accepted: 'Accepted',
+  wont_fix: "Won't fix",
+  false_positive: 'False positive',
+  xray_ignore: 'Ignored in Xray',
+};
+
 export const AUTH_TYPE_LABELS: Record<string, string> = {
   none: 'No authentication',
   basic: 'Username and password',

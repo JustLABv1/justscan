@@ -10,7 +10,7 @@ import { pluralize, splitImageRef } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui';
 import { EmptyState } from '@/components/ui/empty-state';
-import { StatusBadge } from '@/components/ui/badges';
+import { resolveDisplayStatus, StatusBadge } from '@/components/ui/badges';
 import { StatusTag } from '@/components/ui/status-dot';
 import { RowActionsMenu, type RowActionItem } from '@/components/ui/row-actions-menu';
 import { IntelligenceSummaryChip } from '@/components/vulnerability-intelligence-status';
@@ -215,7 +215,8 @@ export function ScanResultsTable({
                         )}
                       </Link>
                       {/* Finished without a problem is the normal case; only exceptions are marked. */}
-                      {status !== 'completed' ? (
+                      {resolveDisplayStatus(status, artifact.latest_external_status) !==
+                      'completed' ? (
                         <StatusBadge
                           status={status}
                           externalStatus={artifact.latest_external_status}

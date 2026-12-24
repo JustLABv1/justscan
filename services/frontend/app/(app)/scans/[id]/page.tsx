@@ -89,16 +89,19 @@ import {
   unshareSuppression,
   upsertSuppression,
 } from '@/lib/api';
-import { getBlockedPolicyDetails } from '@/lib/blocked-policy';
+import { describePolicyRule } from '@/components/org-detail/shared';
+import { XrayBlockedAlert } from '@/components/scans/xray-blocked-alert';
 import { deferEffect } from '@/lib/defer-effect';
 import { canManageOrg, canMutateOrg } from '@/lib/org-permissions';
 import { fullDate, timeAgo } from '@/lib/time';
 import {
   humanize,
   labelFor,
+  pluralize,
   shortDigest,
   VISIBILITY_LABELS,
   SCAN_PROVIDER_LABELS,
+  SUPPRESSION_STATUS_LABELS,
 } from '@/lib/labels';
 import {
   Accordion,
@@ -413,31 +416,29 @@ function normalizeVulnId(value?: string | null) {
   return (value ?? '').trim().toUpperCase();
 }
 
-function summarizePolicyRule(rule?: PolicyRule | null): string {
-  if (!rule) {
-    return '';
-  }
-
-  switch (rule.type) {
-    case 'max_cvss':
-      return `Max CVSS < ${(rule.value ?? 0).toFixed(1)}`;
-    case 'max_count': {
-      const severity = (rule.severity ?? '').trim().toUpperCase() || 'SEVERITY';
-      return `Max ${severity} vulnerabilities: ${Math.trunc(rule.value ?? 0)}`;
-    }
-    case 'max_total':
-      return `Max total vulnerabilities: ${Math.trunc(rule.value ?? 0)}`;
-    case 'require_fix': {
-      const severity = (rule.severity ?? '').trim().toUpperCase() || 'SPECIFIED';
-      return `Fix required for ${severity} vulnerabilities`;
-    }
-    case 'blocked_cve':
-      return `Blocked CVE: ${(rule.cve_id ?? '').trim() || 'specified CVE'}`;
-    case 'xray_policy_block':
-      return 'No Xray policy blocking vulnerabilities';
-    default:
-      return rule.type;
-  }
+/** Opens the Xray watches and policies a finding violates. Red only when one of them blocks. */
+function XrayPolicyButton({
+  vulnerability,
+  onOpen,
+}: {
+  vulnerability: Vulnerability;
+  onOpen: (vulnerability: Vulnerability) => void;
+}) {
+  if (!vulnerabilityHasXrayPolicy(vulnerability)) return null;
+  const matches = parseXrayWatchPolicyMatches(vulnerability);
+  const blocking = vulnerability.xray_is_blocking || matches.some((match) => match.isBlocking);
+  const count = matches.length || xrayWatchNames(vulnerability).length || 1;
+  return (
+    <Button
+      onPress={() => onOpen(vulnerability)}
+      size="xs"
+      title={`${pluralize(count, 'Xray policy match', 'Xray policy matches')}${blocking ? ', blocks the download' : ', does not block'}`}
+      variant={blocking ? 'danger-soft' : 'secondary'}
+    >
+      {blocking ? 'Xray blocking' : 'Xray policy'}
+      {count > 1 ? ` · ${count}` : ''}
+    </Button>
+  );
 }
 
 function FirstSeenBadge({ firstSeenAt }: { firstSeenAt?: string | null }) {
@@ -651,11 +652,6 @@ function ScanDetailContent() {
   const activeWorkScopeOrgId = workScope.kind === 'org' ? workScope.orgId : '';
   const vulnerabilityViewScopeKey =
     workScope.kind === 'org' ? `org:${workScope.orgId}` : 'personal';
-  const blockedPolicyDetails = getBlockedPolicyDetails(
-    scan?.external_status,
-    scan?.blocked_policy_details,
-    scan?.error_message
-  );
   const currentVulnerabilityViewSettings: ActiveVulnerabilityViewSettings = {
     sort_by: sortBy,
     sort_dir: sortDir,
@@ -2170,7 +2166,7 @@ function ScanDetailContent() {
     }
     const policyName = result.policy_name?.trim() || 'Policy';
     const policyRuleSummaries = (result.policy_rules ?? [])
-      .map((rule) => summarizePolicyRule(rule))
+      .map((rule) => describePolicyRule(rule))
       .map((summary) => summary.trim())
       .filter(Boolean);
     for (const violation of result.violations ?? []) {
@@ -2191,7 +2187,7 @@ function ScanDetailContent() {
       for (const summary of policyRuleSummaries) {
         orgPolicyFailureSetsByVuln[vulnId][policyName].add(summary);
       }
-      const violationRuleSummary = summarizePolicyRule(violation.rule);
+      const violationRuleSummary = violation.rule ? describePolicyRule(violation.rule) : '';
       if (violationRuleSummary) {
         orgPolicyFailureSetsByVuln[vulnId][policyName].add(violationRuleSummary);
       }
@@ -2212,7 +2208,8 @@ function ScanDetailContent() {
         const rawVulnId = violation.vuln_id ?? violation.rule?.cve_id ?? '';
         const vulnId = normalizeVulnId(rawVulnId);
         const matches = vulnId
-          ? [...(complianceVulnById[vulnId] ?? []), ...(currentVulnById[vulnId] ?? [])]
+          ? // The full list replaces the rows of the current page once it is loaded.
+            (complianceVulnById[vulnId] ?? currentVulnById[vulnId] ?? [])
           : [];
         const primaryMatch = matches[0];
         return {
@@ -2223,7 +2220,7 @@ function ScanDetailContent() {
           evaluatedAt: result.evaluated_at,
           message: violation.message,
           vulnId,
-          ruleType: violation.rule?.type ?? '',
+          rule: violation.rule ? describePolicyRule(violation.rule) : '',
           severity: primaryMatch?.severity ?? violation.rule?.severity ?? '',
           packageName: primaryMatch?.pkg_name ?? '',
           installedVersion: primaryMatch?.installed_version ?? '',
@@ -2237,22 +2234,24 @@ function ScanDetailContent() {
 
   const scanTabs = availableScanTabs(scan);
   const scanVulnerabilityTotal = findings(scan);
-  const policyStatus =
-    scan.external_status === 'blocked_by_xray_policy'
-      ? 'Failed'
-      : complianceError
-        ? 'Unavailable'
-        : complianceLoading || policySettling
-          ? 'Evaluating'
-          : compliance.some((result) => result.status === 'fail')
-            ? 'Failed'
-            : compliance.length
-              ? 'Passed'
-              : 'Not evaluated';
+  const isXrayBlocked = scan.external_status === 'blocked_by_xray_policy';
+  const policyStatus = complianceError
+    ? 'Unavailable'
+    : complianceLoading || policySettling
+      ? 'Evaluating'
+      : compliance.some((result) => result.status === 'fail')
+        ? 'Failed'
+        : compliance.length
+          ? 'Passed'
+          : 'Not evaluated';
   const imageHref = scanImageHref(scan.image_name);
   const scanTimestamp = scan.completed_at ?? scan.started_at ?? scan.created_at;
   const scanTimestampLabel = scan.completed_at
-    ? 'Completed'
+    ? scan.status === 'cancelled'
+      ? 'Cancelled'
+      : scan.status === 'failed'
+        ? 'Ended'
+        : 'Completed'
     : scan.started_at
       ? 'Started'
       : 'Created';
@@ -2406,7 +2405,8 @@ function ScanDetailContent() {
           { label: scan.image_tag },
         ]}
         status={
-          isScanInProgress || scan.status === 'completed' ? undefined : (
+          isScanInProgress ||
+          resolveDisplayStatus(scan.status, scan.external_status) === 'completed' ? undefined : (
             <StatusBadge
               status={scan.status}
               currentStep={scan.current_step}
@@ -2576,15 +2576,15 @@ function ScanDetailContent() {
         </Modal.Backdrop>
       </Modal>
 
-      {scan.external_status === 'blocked_by_xray_policy' && blockedPolicyDetails && (
-        <div className="space-y-2">
-          {scan.external_status === 'blocked_by_xray_policy' && blockedPolicyDetails ? (
-            <p className="text-xs leading-5 text-warning-foreground">
-              {blockedPolicyDetails.summary}
-            </p>
-          ) : null}
-        </div>
-      )}
+      {isXrayBlocked && !isScanInProgress ? <XrayBlockedAlert scan={scan} /> : null}
+
+      {scan.status === 'completed' && scan.external_status === 'completed_partial' ? (
+        <StatusAlert
+          status="warning"
+          title="Xray could only analyze part of this image"
+          description="Findings may be missing. Check the scan in Artifactory, then re-scan."
+        />
+      ) : null}
 
       {scan.status === 'completed' && policyImpact?.has_impact ? (
         <IntelligencePolicyImpactBanner
@@ -2599,14 +2599,12 @@ function ScanDetailContent() {
       {/* Scanner info moved to Details tab */}
 
       {/* Error banner - shown when scan failed outside the Xray policy summary */}
-      {scan.status === 'failed' &&
-        scan.error_message &&
-        scan.external_status !== 'blocked_by_xray_policy' && (
-          <ScanFailureAlert
-            errorMessage={scan.error_message}
-            imageReference={`${scan.image_name}:${scan.image_tag}`}
-          />
-        )}
+      {scan.status === 'failed' && scan.error_message && !isXrayBlocked && (
+        <ScanFailureAlert
+          errorMessage={scan.error_message}
+          imageReference={`${scan.image_name}:${scan.image_tag}`}
+        />
+      )}
 
       {/* Tags + Compliance + Scanner info → moved to Details tab */}
 
@@ -2637,7 +2635,9 @@ function ScanDetailContent() {
               {scanTabs.map((tab) => {
                 const count =
                   tab === 'vulns'
-                    ? scanVulnerabilityTotal
+                    ? isXrayBlocked && scanVulnerabilityTotal === 0
+                      ? null
+                      : scanVulnerabilityTotal
                     : tab === 'compliance'
                       ? complianceViolationRows.length || null
                       : null;
@@ -3037,8 +3037,14 @@ function ScanDetailContent() {
                     <IntelligenceStatusChip posture={v.current_posture} />
                     <FirstSeenBadge firstSeenAt={v.first_seen_at} />
                     {v.suppression ? (
-                      <StatusTag tone="warning">{humanize(v.suppression.status)}</StatusTag>
+                      <StatusTag tone="warning">
+                        {labelFor(SUPPRESSION_STATUS_LABELS, v.suppression.status)}
+                      </StatusTag>
                     ) : null}
+                    {orgPolicyFailuresByVuln[normalizeVulnId(v.vuln_id)]?.length ? (
+                      <StatusTag tone="danger">Org policy failed</StatusTag>
+                    ) : null}
+                    <XrayPolicyButton vulnerability={v} onOpen={openXrayPolicyDetails} />
                   </div>
                   <Button
                     onPress={() => {
@@ -3111,8 +3117,8 @@ function ScanDetailContent() {
                         ? 'Loading findings…'
                         : hasActiveVulnerabilityFilters
                           ? 'No matching findings.'
-                          : scan.external_status === 'blocked_by_xray_policy'
-                            ? 'Xray blocked this scan before findings were imported.'
+                          : isXrayBlocked
+                            ? 'Xray blocked the image and reported no findings.'
                             : 'No vulnerabilities found.'}
                     </td>
                   </tr>
@@ -3120,12 +3126,6 @@ function ScanDetailContent() {
                 {vulns.map((v) => {
                   const failedPolicies = orgPolicyFailuresByVuln[normalizeVulnId(v.vuln_id)] ?? [];
                   const hasPolicyFailure = failedPolicies.length > 0;
-                  const matchedXrayPolicies = parseXrayWatchPolicyMatches(v);
-                  const xrayWatchCount = xrayWatchNames(v).length;
-                  const hasXrayPolicySignal =
-                    matchedXrayPolicies.length > 0 ||
-                    xrayWatchCount > 0 ||
-                    Boolean(v.xray_is_blocking);
                   const later =
                     v.current_posture?.state === 'fix_available'
                       ? v.current_posture.fixed_versions?.join(', ')
@@ -3159,7 +3159,9 @@ function ScanDetailContent() {
                         <div className="flex flex-wrap items-center gap-1">
                           {v.suppression && (
                             <>
-                              <StatusTag tone="warning">{humanize(v.suppression.status)}</StatusTag>
+                              <StatusTag tone="warning">
+                                {labelFor(SUPPRESSION_STATUS_LABELS, v.suppression.status)}
+                              </StatusTag>
                               <SuppressionSourceBadge source={v.suppression.source} />
                             </>
                           )}
@@ -3195,15 +3197,7 @@ function ScanDetailContent() {
                               </Tooltip.Content>
                             </Tooltip>
                           ) : null}
-                          {hasXrayPolicySignal ? (
-                            <Button
-                              onPress={() => openXrayPolicyDetails(v)}
-                              size="sm"
-                              variant="danger-soft"
-                            >
-                              Xray {matchedXrayPolicies.length || xrayWatchCount || 1}
-                            </Button>
-                          ) : null}
+                          <XrayPolicyButton vulnerability={v} onOpen={openXrayPolicyDetails} />
                         </div>
                       </td>
                       <td>
@@ -3367,19 +3361,40 @@ function ScanDetailContent() {
                 </Button>
               </div>
               {complianceByOrg.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {complianceByOrg.map(({ org_id, org_name }) => (
-                    <Button
-                      key={org_id}
-                      aria-label={`Remove ${org_name} from scan compliance`}
-                      variant="outline"
-                      isDisabled={!canMutateCurrentScan}
-                      onPress={() => void handleRemoveOrg(org_id)}
-                    >
-                      {org_name} ×
-                    </Button>
+                <ul className="divide-y divide-border rounded-lg border">
+                  {complianceByOrg.map(({ org_id, org_name, results }) => (
+                    <li key={org_id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                      <span className="mr-1 text-sm font-medium">{org_name}</span>
+                      {results
+                        .toSorted(
+                          (a, b) =>
+                            a.status.localeCompare(b.status) ||
+                            (a.policy_name ?? '').localeCompare(b.policy_name ?? '')
+                        )
+                        .map((result) => (
+                          <span
+                            key={result.id}
+                            title={(result.policy_rules ?? []).map(describePolicyRule).join(', ')}
+                          >
+                            <StatusTag tone={result.status === 'fail' ? 'danger' : 'success'}>
+                              {result.policy_name || 'Policy'}{' '}
+                              {result.status === 'fail' ? 'failed' : 'passed'}
+                            </StatusTag>
+                          </span>
+                        ))}
+                      <Button
+                        aria-label={`Remove ${org_name} from scan compliance`}
+                        className="ml-auto"
+                        size="sm"
+                        variant="ghost"
+                        isDisabled={!canMutateCurrentScan}
+                        onPress={() => void handleRemoveOrg(org_id)}
+                      >
+                        Remove
+                      </Button>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
             </Card.Content>
 
@@ -3392,14 +3407,14 @@ function ScanDetailContent() {
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {policyStatus === 'Not evaluated'
-                    ? canMutateCurrentScan
-                      ? 'Assign an organization above to evaluate its policies.'
-                      : 'No policy results are available for this scan.'
+                    ? isXrayBlocked && scanVulnerabilityTotal === 0
+                      ? 'Xray blocked the image and reported no findings, so organization policies have nothing to check.'
+                      : canMutateCurrentScan
+                        ? 'Assign an organization above to evaluate its policies.'
+                        : 'No policy results are available for this scan.'
                     : policyStatus === 'Passed'
                       ? 'All evaluated policies passed.'
-                      : policyStatus === 'Failed'
-                        ? 'A policy blocked this scan. Check the scanner output in Timeline.'
-                        : ''}
+                      : ''}
                 </p>
               </div>
             ) : (
@@ -3443,21 +3458,25 @@ function ScanDetailContent() {
                                 }}
                               >
                                 {row.vulnId
-                                  ? `${row.vulnId}${row.matchCount > 1 ? ` (+${row.matchCount - 1})` : ''}`
-                                  : 'Policy finding'}
+                                  ? `${row.vulnId}${row.matchCount > 1 ? ` in ${row.matchCount} packages` : ''}`
+                                  : 'Whole image'}
                               </Button>
-                              <p className="mt-1 break-all text-sm">
-                                {row.packageName || 'No package reported'}
-                              </p>
-                              <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
-                                {row.installedVersion || '—'}
-                              </p>
+                              {row.vulnId ? (
+                                <>
+                                  <p className="mt-1 break-all text-sm">
+                                    {row.packageName || 'No package reported'}
+                                  </p>
+                                  <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
+                                    {row.installedVersion || '—'}
+                                  </p>
+                                </>
+                              ) : null}
                             </Table.Cell>
                             <Table.Cell data-label="Violation">
                               <div className="mb-1 flex flex-wrap gap-2">
                                 {row.severity ? <SeverityBadge severity={row.severity} /> : null}
                                 <span className="text-xs text-muted-foreground">
-                                  {row.ruleType || 'Policy rule'}
+                                  {row.rule || 'Policy rule'}
                                 </span>
                               </div>
                               <p className="max-w-sm whitespace-normal text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
@@ -3465,18 +3484,20 @@ function ScanDetailContent() {
                               </p>
                             </Table.Cell>
                             <Table.Cell data-label="Remediation">
-                              <p
-                                className={
-                                  row.hasFix
-                                    ? 'text-xs font-medium text-success-foreground'
-                                    : 'text-xs text-muted-foreground'
-                                }
-                              >
-                                {row.hasFix ? 'Update available' : 'No fix reported'}
-                              </p>
-                              <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
-                                {row.fixedVersion || '—'}
-                              </p>
+                              {!row.vulnId ? (
+                                <span className="text-xs text-muted-foreground">—</span>
+                              ) : row.hasFix ? (
+                                <>
+                                  <p className="text-xs font-medium text-success-foreground">
+                                    Update available
+                                  </p>
+                                  <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
+                                    {row.fixedVersion}
+                                  </p>
+                                </>
+                              ) : (
+                                <p className="text-xs text-muted-foreground">No fix reported</p>
+                              )}
                             </Table.Cell>
                             <Table.Cell data-label="Actions">
                               {(row.primaryMatch || canMutateCurrentScan) && (

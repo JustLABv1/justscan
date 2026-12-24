@@ -16,6 +16,11 @@ import { Suspense, useEffect, useState } from 'react';
 
 const selectTriggerCls = fieldSelectTriggerClassName;
 
+/** The API lists every CVE once per package. */
+function rowId(v: Vulnerability) {
+  return v.id ?? `${v.vuln_id}|${v.pkg_name}`;
+}
+
 function VulnTable({ vulns, emptyText }: { vulns: Vulnerability[]; emptyText: string }) {
   if (vulns.length === 0) {
     return <p className="text-sm text-muted-foreground py-6 text-center">{emptyText}</p>;
@@ -33,10 +38,11 @@ function VulnTable({ vulns, emptyText }: { vulns: Vulnerability[]; emptyText: st
               <Table.Column className="text-right">CVSS</Table.Column>
             </Table.Header>
             <Table.Body>
-              {vulns.map((v, i) => (
+              {vulns.map((v) => (
                 <Table.Row
-                  key={v.id ?? i}
-                  id={v.id ?? `${v.vuln_id || 'row'}-${i}`}
+                  // React Aria rows may not change their id, so key and id must match.
+                  key={rowId(v)}
+                  id={rowId(v)}
                   className="hover:bg-muted/50"
                 >
                   <Table.Cell data-label="CVE">

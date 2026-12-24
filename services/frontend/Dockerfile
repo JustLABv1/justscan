@@ -17,7 +17,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm run build
 
 # Keep package managers and build headers out of the runtime layers.
-FROM alpine:3.24 AS runner
+FROM alpine:3.25 AS runner
 # Temporarily allow the fixed OpenSSL libraries from Alpine 3.22.
 # Remove the repository exception once Alpine 3.24 ships 3.5.9-r2 or newer.
 RUN apk add --upgrade --no-cache \

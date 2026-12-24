@@ -22,7 +22,7 @@ FROM builder AS helm-builder
 # ignore this module graph and restore Helm's oras-go v2.6.1 dependency.
 RUN CGO_ENABLED=0 go build -mod=mod -trimpath -ldflags="-s -w" -o /out/helm helm.sh/helm/v4/cmd/helm
 
-FROM alpine:3.24 AS runtime-base
+FROM alpine:3.25 AS runtime-base
 LABEL org.opencontainers.image.source = "https://github.com/JustLabV1/JustScan"
 WORKDIR /app
 
